@@ -28,16 +28,15 @@ import wave
 from libopensesame.exceptions import OSException
 from libopensesame.oslogging import oslogger
 
-from .audio_direct_item import AudioDirectStreamItem, PAUSE_POLL_TIME, PYALSAAUDIO, TIMESTAMP
+from ..audio_direct_item import AudioDirectStreamItem, PAUSE_POLL_TIME, PYALSAAUDIO, TIMESTAMP
+from ..qt_mode_icon import QtModeIcon
 
 # Fill the last period with silence, so every write is a whole period
 PADDING = True
 
 
-class AudioDirectPlayItem(AudioDirectStreamItem):
-    """Base class of the play (foreground) and play start (background)
-    items.
-    """
+class AudioDirectPlay(AudioDirectStreamItem):
+    """Plays a wave file, in the foreground or in the background."""
 
     kind = 'play'
 
@@ -47,12 +46,14 @@ class AudioDirectPlayItem(AudioDirectStreamItem):
         self.var.delay = 0
         self.var.pause_resume = ''
         self.var.stop = ''
+        self.var.run_in_background = 'no'
         self.var.ram_cache = 'yes'
 
     def prepare(self):
         super().prepare()
         self._check_init()
         self._init_var()
+        self._init_background()
         self.filename = self.experiment.pool[self.var.filename]
         self._check_ram_cache('Preload')
         self._init_keys()
@@ -129,7 +130,7 @@ class AudioDirectPlayItem(AudioDirectStreamItem):
     def run(self):
         if self.background:
             self._check_stop_wait()
-            # The pause and resume items check the keys of the start item
+            # The control items check the keys of the background item
             # that ran last, not of the one that was prepared last
             self._set('pause_resume_key', self.pause_resume)
         self.set_item_onset()
@@ -320,7 +321,7 @@ class AudioDirectPlayItem(AudioDirectStreamItem):
         else:
             # Until the end of the sound (PortAudio has no drain)
             self.experiment.var.wait_to_finish = int(round(self.duration - duration_playing_audio))
-        # The background item doesn't wait: the next items run meanwhile
+        # In the background it doesn't wait: the next items run meanwhile
         if not self.background and self.experiment.var.wait_to_finish > 0:
             self._show_message(f"Waiting {self.experiment.var.wait_to_finish} ms for audio to finish")
             self._sleep(self.experiment.var.wait_to_finish)
@@ -346,3 +347,13 @@ class AudioDirectPlayItem(AudioDirectStreamItem):
 
         if TIMESTAMP == 1:
             self._show_message("\n".join(timestamp_list))
+
+
+class QtAudioDirectPlay(AudioDirectPlay, QtModeIcon):
+
+    icon_var = 'run_in_background'
+    icon_suffixes = {'yes': 'background'}
+
+    def __init__(self, name, experiment, script=None):
+        AudioDirectPlay.__init__(self, name, experiment, script)
+        QtModeIcon.__init__(self, __file__)

@@ -22,9 +22,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
 __author__ = "Bob Rosbag"
 __license__ = "GPL-3.0-or-later"
 
-from ..audio_direct_record_item import AudioDirectRecordItem
+from ..audio_direct_item import AudioDirectControlItem
+from ..qt_mode_icon import QtModeIcon
 
 
-class AudioDirectRecordBgStart(AudioDirectRecordItem):
+class AudioDirectPlayControl(AudioDirectControlItem):
 
-    background = True
+    kind = 'play'
+
+
+class QtAudioDirectPlayControl(AudioDirectPlayControl, QtModeIcon):
+
+    icon_var = 'action'
+    icon_suffixes = {'stop': 'stop', 'pause': 'pause', 'resume': 'resume'}
+
+    def __init__(self, name, experiment, script=None):
+        AudioDirectPlayControl.__init__(self, name, experiment, script)
+        QtModeIcon.__init__(self, __file__)

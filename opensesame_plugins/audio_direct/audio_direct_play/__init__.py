@@ -1,7 +1,7 @@
 # Copyright (C) 2017-2026 Bob Rosbag <mail@bobrosbag.nl> and contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Audio Direct - starts audio playback in the background"""
+"""Audio Direct - plays audio in the foreground or background"""
 
 from .. import __version__
 
@@ -40,8 +40,13 @@ controls = [
         "label": "Preload",
         "name": "checkbox_ram_cache"
     }, {
+        "type": "checkbox",
+        "var": "run_in_background",
+        "label": "Run in the background",
+        "name": "checkbox_run_in_background"
+    }, {
         "type": "text",
-        "label": "<b>IMPORTANT:</b> this is a multi-threaded background item, it will immediately advance to the next item, it will NOT wait for the playback to finish."
+        "label": "<b>Foreground:</b> the item waits until the playback has ended before the next item starts.<br><b>Background:</b> the next item starts immediately. An Audio Direct Play Control item waits for the playback, or stops, pauses or resumes it."
     }, {
         "type": "text",
         "label": "<small><b>Note:</b> Audio Direct Play Init item at the beginning of the experiment is needed for initialization of the audio device</small>"

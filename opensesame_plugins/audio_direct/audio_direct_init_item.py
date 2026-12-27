@@ -565,7 +565,7 @@ class AudioDirectInitItem(AudioDirectItem):
             if thread.is_alive():
                 oslogger.warning(f'background audio {self._activity} did not stop')
         end_background_timing(self.experiment, f'audio_direct_{self.kind}')
-        # An error that no wait or stop item has raised (e.g. it was skipped)
+        # An error that no control item has raised (e.g. it was skipped)
         error = self._get('thread_error', None)
         if error is not None:
             oslogger.warning(f'background audio {self._activity} failed: {error}')

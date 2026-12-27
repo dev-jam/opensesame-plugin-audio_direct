@@ -23,13 +23,19 @@ __author__ = "Bob Rosbag"
 __license__ = "GPL-3.0-or-later"
 
 from ..audio_direct_item import AudioDirectControlItem
+from ..qt_mode_icon import QtModeIcon
 
 
-class AudioDirectPlayBgResume(AudioDirectControlItem):
+class AudioDirectRecordControl(AudioDirectControlItem):
 
-    kind = 'play'
-    role = 'resume'
+    kind = 'record'
 
-    def _control(self):
-        self._show_message('Sending resume signal')
-        self._set('execute_pause', 0)
+
+class QtAudioDirectRecordControl(AudioDirectRecordControl, QtModeIcon):
+
+    icon_var = 'action'
+    icon_suffixes = {'stop': 'stop', 'pause': 'pause', 'resume': 'resume'}
+
+    def __init__(self, name, experiment, script=None):
+        AudioDirectRecordControl.__init__(self, name, experiment, script)
+        QtModeIcon.__init__(self, __file__)

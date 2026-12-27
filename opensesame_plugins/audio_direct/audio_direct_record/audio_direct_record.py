@@ -29,14 +29,12 @@ from libopensesame.exceptions import OSException
 from libopensesame.item_stack import item_stack_singleton
 from libopensesame.oslogging import oslogger
 
-from .audio_direct_item import (AudioDirectStreamItem, PYALSAAUDIO,
-                                     SOUNDDEVICE, TIMESTAMP)
+from ..audio_direct_item import AudioDirectStreamItem, PYALSAAUDIO, SOUNDDEVICE, TIMESTAMP
+from ..qt_mode_icon import QtModeIcon
 
 
-class AudioDirectRecordItem(AudioDirectStreamItem):
-    """Base class of the record (foreground) and record start (background)
-    items.
-    """
+class AudioDirectRecord(AudioDirectStreamItem):
+    """Records a wave file, in the foreground or in the background."""
 
     kind = 'record'
     lock_poll_time = 10
@@ -54,6 +52,7 @@ class AudioDirectRecordItem(AudioDirectStreamItem):
         self.var.delay_stop = 0
         self.var.pause_resume = ''
         self.var.stop = ''
+        self.var.run_in_background = 'no'
         self.var.ram_cache = 'no'
 
     def prepare(self):
@@ -65,6 +64,7 @@ class AudioDirectRecordItem(AudioDirectStreamItem):
         if self._prepared and self._prepare_round & self._current_prepare_round():
             self._raise_used_twice()
         self._init_var()
+        self._init_background()
         self.file_exists_action = self.var.file_exists_action
         if self.file_exists_action not in ('yes', 'no'):
             raise OSException(f'Do not overwrite existing files should be yes or no, not {self.file_exists_action}')
@@ -73,7 +73,7 @@ class AudioDirectRecordItem(AudioDirectStreamItem):
         self._init_keys()
 
         if self.var.duration == 'infinite':
-            # The background item can be stopped by a stop item
+            # In the background a control item can stop it
             if not self.background and not self._allowed_responses_stop:
                 raise OSException(
                     'If duration is set to infinite then setting a stop key is mandatory')
@@ -140,10 +140,10 @@ class AudioDirectRecordItem(AudioDirectStreamItem):
         self._prepared = False
         if self.background:
             self._check_stop_wait()
-            # The pause and resume items check the keys of the start item
+            # The control items check the keys of the background item
             # that ran last, not of the one that was prepared last
             self._set('pause_resume_key', self.pause_resume)
-            # Only a stop item can end it: the wait item checks this
+            # Only a stop can end it: the wait checks this
             self._set('infinite', int(not self.duration_check and not self._allowed_responses_stop))
         self.set_item_onset()
         _start_time = self.clock.time()
@@ -293,3 +293,13 @@ class AudioDirectRecordItem(AudioDirectStreamItem):
             frames.append(data)
         else:
             wav_file.writeframes(data)
+
+
+class QtAudioDirectRecord(AudioDirectRecord, QtModeIcon):
+
+    icon_var = 'run_in_background'
+    icon_suffixes = {'yes': 'background'}
+
+    def __init__(self, name, experiment, script=None):
+        AudioDirectRecord.__init__(self, name, experiment, script)
+        QtModeIcon.__init__(self, __file__)

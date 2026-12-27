@@ -20,11 +20,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 Shared code of the Audio Direct items.
 
-The item types are audio_direct_<kind>_init, _fg (foreground) and
-_bg_start, _bg_wait, _bg_stop, _bg_pause and _bg_resume (background).
+The item types are, for each kind (play or record), audio_direct_<kind>_init,
+audio_direct_<kind> (in the foreground, or with the setting
+run_in_background in a thread) and audio_direct_<kind>_control, whose
+setting action (wait, stop, pause or resume) controls that thread.
 
 The items share their state on the experiment, as
-experiment.audio_direct_<kind>_<name>, where kind is play or record.
+experiment.audio_direct_<kind>_<name>.
 Inline scripts may use these attributes: keep their names and types.
 
 - Set by the init item: device (None in dummy mode), dummy_mode and verbose
@@ -37,15 +39,15 @@ Inline scripts may use these attributes: keep their names and types.
   SoundDevice); locked and thread_running (0/1); silence_frames (play: the
   frames of silence that the play items write after a sound and at a
   pause, WASAPI exclusive mode only, else 0).
-- Set by the start item: thread, thread_error (exception of the thread, or
-  None), continue and execute_pause (0/1), pause_resume_key (the pause/resume
-  keys as entered), reset_key_log (True when the next thread has to reset
-  the logged keys); the record start item also sets infinite (1 when it
-  records without end: infinite duration and no stop key, else 0).
-- start, stop, wait, pause and resume: True when that item has been prepared,
-  so that the items can check that the others exist.
-- While a background thread runs (from its start item until its wait or
-  stop item, or the end of the experiment), the timing protection of
+- Set by a background item: thread, thread_error (exception of the thread,
+  or None), continue and execute_pause (0/1), pause_resume_key (the
+  pause/resume keys as entered); the record item also sets infinite (1 when
+  it records without end: infinite duration and no stop key, else 0).
+- start, stop, wait, pause and resume: True when a background item (start)
+  or a control item with that action has been prepared, so that the items
+  can check that the others exist.
+- While a background thread runs (from its start until a control item waits
+  for or stops it, or the end of the experiment), the timing protection of
   background_timing.py, with the holder audio_direct_<kind>; its
   shared state, experiment.background_timing_holders, _saved_switch_interval
   and _sleep, is described there.
@@ -114,6 +116,8 @@ KEY_TIMEOUT = 1
 # busy-waits: time.sleep() can end later than asked (Linux: about 0.1 ms;
 # Windows with Python 3.10: in steps of the timer resolution, 1 ms or more)
 SLEEP_MARGIN = 0.002
+# Settings of the control items
+ACTIONS = 'wait', 'stop', 'pause', 'resume'
 
 
 class AudioDirectItem(Item):
@@ -142,7 +146,7 @@ class AudioDirectItem(Item):
 
     def _check_start(self):
         if not self._get('start', False):
-            raise OSException(f'`audio_direct_{self.kind}_bg_start` item is missing')
+            raise OSException(f'No `audio_direct_{self.kind}` item runs in the background')
 
     def _show_message(self, message):
         oslogger.debug(message)
@@ -183,59 +187,74 @@ class AudioDirectItem(Item):
 
 
 class AudioDirectControlItem(AudioDirectItem):
-    """Base class of the stop, wait, pause and resume items, which control
-    the thread of the start item.
+    """Base class of the control items: waits for, stops, pauses or resumes
+    the thread of a background item.
     """
 
-    # 'stop', 'wait', 'pause' or 'resume'
-    role = None
+    def reset(self):
+        self.var.action = 'wait'
 
     def prepare(self):
         super().prepare()
         self._check_init()
+        self.action = self.var.action
+        if self.action not in ACTIONS:
+            raise OSException(f'Action should be {", ".join(ACTIONS[:-1])} or {ACTIONS[-1]}, not {self.action}')
         self.dummy_mode = self._get('dummy_mode')
         self.verbose = self._get('verbose')
-        self._set(self.role, True)
+        self._set(self.action, True)
 
     def run(self):
         self._check_start()
-        if self.role in ('pause', 'resume'):
+        if self.action in ('pause', 'resume'):
             self._check_pause_resume()
-        if self.role == 'wait':
+        if self.action == 'wait':
             self._check_wait_ends()
         self.set_item_onset()
 
         if self.dummy_mode == 'no':
             if not self._get('thread_running'):
                 raise OSException(
-                    f'`audio_direct_{self.kind}_bg_start` did not run before this item')
+                    f'`{self.name}` has nothing to {self._verb}: no `audio_direct_{self.kind}` '
+                    f'item was started in the background before it')
             self._control()
         else:
             self._show_message(f'Dummy mode enabled, NOT {"playing" if self.kind == "play" else "recording"} audio')
 
+    @property
+    def _verb(self):
+        return 'wait for' if self.action == 'wait' else self.action
+
     def _control(self):
-        raise NotImplementedError
+        if self.action in ('pause', 'resume'):
+            self._show_message(f'Sending {self.action} signal')
+            self._set('execute_pause', int(self.action == 'pause'))
+            return
+        if self.action == 'stop':
+            self._show_message('Sending stop signal')
+            self._set('continue', 0)
+        self._join_thread()
 
     def _check_wait_ends(self):
         # Also in dummy mode. An inline script may have stopped the recording
         # (continue = 0) before this item.
         if self._get('infinite', 0) and self._get('continue', 1) == 1:
             raise OSException(
-                f'`audio_direct_{self.kind}_bg_wait` would wait forever: the duration of '
-                f'`audio_direct_{self.kind}_bg_start` is infinite and it has no stop key. '
-                f'Use a stop key or an `audio_direct_{self.kind}_bg_stop` item instead')
+                f'`{self.name}` would wait forever: the duration of the background '
+                f'{self._activity} is infinite and it has no stop key. '
+                f'Use a stop key, or set Action to stop')
 
     def _check_pause_resume(self):
-        other = 'resume' if self.role == 'pause' else 'pause'
+        other = 'resume' if self.action == 'pause' else 'pause'
         if not self._get('pause_resume_key') and not self._get(other):
-            raise OSException(f'`audio_direct_{self.kind}_bg_{self.role}` '
-                              'item is missing a resume/pause key or item')
+            raise OSException(f'`{self.name}` needs a pause/resume key, or an '
+                              f'`audio_direct_{self.kind}_control` item with Action {other}')
 
 
 class AudioDirectStreamItem(AudioDirectItem):
-    """Base class of the play, play start, record and record start items."""
+    """Base class of the play and record items."""
 
-    # True for the start items, which play or record in a thread
+    # The setting run_in_background: play or record in a thread
     background = False
     # ms between two checks whether another playback or recording has ended
     lock_poll_time = 1
@@ -257,30 +276,35 @@ class AudioDirectStreamItem(AudioDirectItem):
         self.samplerate = self._get('samplerate')
         self.channels = self._get('channels')
 
+    def _init_background(self):
+        run_in_background = self.var.run_in_background
+        if run_in_background not in ('yes', 'no'):
+            raise OSException(f'Run in the background should be yes or no, not {run_in_background}')
+        self.background = run_in_background == 'yes'
+
     def _init_keys(self):
         self.pause_resume = self.var.pause_resume
         self.stop = self.var.stop
         if self.background:
             self._set('start', True)
-            # When the wait or stop item comes in the next cycle of a loop,
-            # this item is prepared while the thread of its last run plays or
+            # When the control item comes in the next cycle of a loop, this
+            # item is prepared while the thread of its last run plays or
             # records: the signals and the logged keys are still of that run.
             # The next thread that starts resets them.
-            self._set('reset_key_log', bool(self._get('thread_running', 0)))
             if not self._get('thread_running', 0):
                 self._set('pause_resume_key', self.pause_resume)
                 self._set('continue', 1)
                 self._set('execute_pause', 0)
             # Not reset when already set: these items may have been prepared
-            # before this one (e.g. after a later start item, or outside a loop)
-            for role in ('stop', 'wait', 'pause', 'resume'):
-                if not self._get(role, False):
-                    self._set(role, False)
+            # before this one (e.g. after a later background item, or outside a loop)
+            for action in ACTIONS:
+                if not self._get(action, False):
+                    self._set(action, False)
             self._key_log = f'audio_direct_{self.kind}_start'
         else:
             self._key_log = f'audio_direct_{self.kind}'
         self._flags = {'continue': 1, 'execute_pause': 0}
-        if not self.background or not self._get('reset_key_log'):
+        if not self.background or not self._get('thread_running', 0):
             self._reset_key_log()
 
         self.kb = Keyboard(self.experiment, timeout=KEY_TIMEOUT)
@@ -320,8 +344,8 @@ class AudioDirectStreamItem(AudioDirectItem):
 
     def _check_stop_wait(self):
         if not self._get('stop') and not self._get('wait'):
-            raise OSException(f'`audio_direct_{self.kind}_bg_stop` or '
-                              f'`audio_direct_{self.kind}_bg_wait` item is missing')
+            raise OSException(f'`{self.name}` runs in the background, so it needs an '
+                              f'`audio_direct_{self.kind}_control` item with Action wait or stop after it')
 
     def _wait_until_unlocked(self):
         # Not clock.sleep(): the legacy backend's pygame.time.delay() holds
@@ -335,9 +359,9 @@ class AudioDirectStreamItem(AudioDirectItem):
         elif self._keylist:
             self.kb.flush()
 
-    # The foreground items keep the stop and pause signals themselves, the
-    # background items on the experiment, where the stop and pause items
-    # can change them.
+    # In the foreground the item keeps the stop and pause signals itself, in
+    # the background on the experiment, where the control items can change
+    # them.
     def _flag(self, name):
         if self.background:
             return self._get(name)
@@ -351,12 +375,10 @@ class AudioDirectStreamItem(AudioDirectItem):
 
     def _start_thread(self, target, args):
         if self._get('thread_running'):
-            # The previous thread was not joined by a wait or stop item (it
+            # The previous thread was not joined by a control item (it
             # has ended, the device is unlocked): raise its error
             self._join_thread()
-        if self._get('reset_key_log'):
-            self._set('reset_key_log', False)
-            self._reset_key_log()
+        self._reset_key_log()
         self._clear_log_variables()
         self._started = threading.Event()
         # On a copy: this item can be prepared for its next run while the
@@ -387,13 +409,13 @@ class AudioDirectStreamItem(AudioDirectItem):
         self._set_xruns('NA')
 
     def _set_started(self):
-        """Lets the start item go on (background items only)."""
+        """Lets the next item start (in the background only)."""
         if self.background:
             self._started.set()
 
     def _run_thread(self, target, *args):
-        # An exception in a thread is only printed: store it, the wait or
-        # stop item raises it
+        # An exception in a thread is only printed: store it, the control
+        # item raises it
         try:
             getattr(self, target)(*args)
         except Exception as e:
@@ -405,7 +427,7 @@ class AudioDirectStreamItem(AudioDirectItem):
         finally:
             # Also after an error before the start
             self._set_started()
-            # Only here, at the very end: a next start item starts its thread
+            # Only here, at the very end: a next item starts its thread
             # as soon as it sees the unlock
             self._show_message('Unlocking thread')
             self._set('locked', 0)
