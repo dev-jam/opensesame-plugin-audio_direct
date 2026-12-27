@@ -179,6 +179,17 @@ class AudioDirectPlay(AudioDirectStreamItem):
                 time.sleep(PAUSE_POLL_TIME)
         return sound_end, pause_duration
 
+    def _wait_until_played(self, sound_end):
+        """Waits until the periods that PortAudio still has have been played,
+        as ALSA's drain does: until sound_end (ms after the onset), or until
+        a stop.
+        """
+        while self._flag('continue') == 1:
+            rest = self.start_time + sound_end - self.clock.time()
+            if rest <= 0:
+                break
+            time.sleep(min(rest / 1000, PAUSE_POLL_TIME))
+
     def _play(self, stream, wav_file, chunk, wav_data=None):
         period = 0
         pause_duration = 0
@@ -285,6 +296,7 @@ class AudioDirectPlay(AudioDirectStreamItem):
                 self._show_message('Draining ALSA stream')
         elif self.module != PYALSAAUDIO:
             self._write_silence(stream)
+            self._wait_until_played(sound_end)
 
         self._set_item_end()
 
@@ -294,16 +306,12 @@ class AudioDirectPlay(AudioDirectStreamItem):
         duration_playing_audio = int(round(duration_playing_audio_exact))
         duration_pause = int(round(pause_duration))
 
-        if self._flag('continue') == 0 or self.duration_exceeded:
-            # Stopped by a key or at the duration: nothing to wait for
-            wait_to_finish = 0
-        elif self.duration_check:
+        if self.duration_check and self._flag('continue') == 1 and not self.duration_exceeded:
             # The sound ended before the duration: wait until the duration,
             # pauses included, has passed
             wait_to_finish = int(round(self.duration - duration_total_exact))
         else:
-            # Until the end of the sound (PortAudio has no drain)
-            wait_to_finish = int(round(self.duration - duration_playing_audio))
+            wait_to_finish = 0
         self._log('wait_to_finish', wait_to_finish)
         # In the background it doesn't wait: the next items run meanwhile
         if not self.background and wait_to_finish > 0:

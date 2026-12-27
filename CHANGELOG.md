@@ -15,3 +15,4 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - removed: the delay before the start; see the README for what to use instead. The stop delay of a recording is still there
 - fixed: a recording with SoundDevice began with sound from before its onset, and had sound from a pause, up to the whole buffer: that buffer is now emptied first
 - fixed: with a stop or pause key, a recording started about 1 ms after its onset timestamp, because the keys were checked first. Now it always reads one period before it checks them
+- fixed: with SoundDevice a playback ended when its last period was written, up to one buffer before the end of the sound: a wait in the background, and a foreground item with a set duration, went on too early, and time_end_[item_name] was too early. They now wait until the sound has been played, as with PyAlsaAudio. wait_to_finish is now only the time from there to the set duration, and 0 without one
