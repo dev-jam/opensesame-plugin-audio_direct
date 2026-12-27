@@ -229,7 +229,9 @@ class AudioDirectRecord(AudioDirectStreamItem):
         if self.overruns:
             oslogger.warning(f'{self.overruns} buffer overrun(s) during audio recording: '
                              'parts of the recording are missing')
-        self._set_xruns(self.overruns if self.module == PYALSAAUDIO else 'unknown')
+        counted = self.module == PYALSAAUDIO or (
+            self._get('read_packets', False) and isinstance(self._get('packet_buffer_size', 'unknown'), int))
+        self._set_xruns(self.overruns if counted else 'unknown')
         self._show_message('Finished audio recording')
         self._show_message(f"Duration recorded wave file: {self.wav_duration} ms")
 
@@ -308,10 +310,16 @@ class AudioDirectRecord(AudioDirectStreamItem):
         keeps the rest in a buffer that can be too small for it, and drops
         what doesn't fit without an error: with reads of 1024 frames and
         packets of 672, 128 frames were lost every 13312 frames.
+
+        A full buffer is counted as an overrun: this read came too late, and
+        the sound card had no room for what came in after that.
         """
         while True:
             frames = stream.read_available
             if frames:
+                buffer_size = self._get('packet_buffer_size', 'unknown')
+                if isinstance(buffer_size, int) and frames >= buffer_size:
+                    self.overruns += 1
                 return bytes(stream.read(frames)[0])
             time.sleep(PACKET_POLL_TIME)
 

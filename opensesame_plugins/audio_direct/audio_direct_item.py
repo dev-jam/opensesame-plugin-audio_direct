@@ -39,7 +39,8 @@ Inline scripts may use these attributes: keep their names and types.
   SoundDevice); locked and thread_running (0/1); silence_frames (play: the
   frames of silence that the play items write after a sound and at a
   pause, WASAPI exclusive mode only, else 0); read_packets (record: True in
-  WASAPI exclusive mode, else False: read packets instead of periods).
+  WASAPI exclusive mode, else False: read packets instead of periods);
+  packet_buffer_size (buffer_size_actual below).
 - Set by a background item: thread, thread_error (exception of the thread,
   or None), continue and execute_pause (0/1), pause_resume_key (the
   pause/resume keys as entered); the record item also sets infinite (1 when
@@ -73,8 +74,9 @@ Variables for the log file (experiment.var), also for inline scripts:
 - Also, as audio_direct_<kind>_<name>_<item name> (_log()): key_presses and
   key_timestamps (keys and times separated by ';'); play: underruns,
   record: overruns, the number of buffer underruns or overruns
-  (PyAlsaAudio), 'unknown' (SoundDevice) or 'dummy mode'; play:
-  wav_duration and wait_to_finish (ms).
+  (PyAlsaAudio, and record in WASAPI exclusive mode), 'unknown' (other
+  SoundDevice) or 'dummy mode'; play: wav_duration and wait_to_finish
+  (ms).
 In the background these are 'NA' until the thread sets them; the onset is
 set before the next item starts. In dummy mode time_end and
 wait_to_finish stay 'NA'.
@@ -167,10 +169,11 @@ class AudioDirectItem(Item):
 
     def _set_xruns(self, value):
         """Logs the buffer underruns (play) or overruns (record) of this
-        item: a number (PyAlsaAudio), 'unknown' (SoundDevice) or 'dummy
-        mode'. PortAudio's reports can't be counted per item: WASAPI
-        doesn't report them for blocking streams, and ALSA reports them one
-        write late, also those of the idle stream between two sounds.
+        item: a number (PyAlsaAudio, and a recording in WASAPI exclusive
+        mode), 'unknown' (other SoundDevice) or 'dummy mode'. PortAudio's
+        reports can't be counted per item: WASAPI doesn't report them for
+        blocking streams, and ALSA reports them one write late, also those
+        of the idle stream between two sounds.
         """
         self._log('underruns' if self.kind == 'play' else 'overruns', value)
 
