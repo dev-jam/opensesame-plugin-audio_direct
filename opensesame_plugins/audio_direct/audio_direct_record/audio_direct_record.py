@@ -263,12 +263,15 @@ class AudioDirectRecord(AudioDirectStreamItem):
         return output_file
 
     def _empty_input_buffer(self, stream):
-        """Throws away what a SoundDevice stream has captured before the
-        recording starts or goes on: the stream runs from the init item on,
-        so its buffer still holds sound from before the onset (up to the
-        whole buffer). ALSA's own stream starts at the first read.
+        """Throws away what the stream has captured before the recording
+        starts or goes on. A SoundDevice stream runs from the init item on, so
+        its buffer still holds sound from before the onset (up to the whole
+        buffer). A sound card opened with PyAlsaAudio starts at the first
+        read, but ALSA's PulseAudio device at the init item.
         """
-        if self.module != SOUNDDEVICE:
+        if self.module == PYALSAAUDIO:
+            # The next read prepares and starts it again
+            stream.drop()
             return
         # WASAPI reports one packet at a time; new frames keep coming in, so
         # stop when less than 1 ms is left
