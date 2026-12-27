@@ -90,7 +90,7 @@ class AudioDirectPlay(AudioDirectStreamItem):
         wav_file_nframes = self.wav_file.getnframes()
         self.wav_duration = round(float(wav_file_nframes) / float(self.wav_file.getframerate()) * 1000, 1)
         n_periods = round(wav_file_nframes / self.period_size, 2)
-        self.experiment.var.wav_duration = self.wav_duration
+        self._log('wav_duration', self.wav_duration)
         self._show_message(f"Audio file duration: {self.wav_duration} ms")
         self._show_message(f"Wave file contains: {wav_file_nframes} frames")
         self._show_message(f"Period size: {self.period_size} frames")
@@ -130,10 +130,10 @@ class AudioDirectPlay(AudioDirectStreamItem):
             # The control items check the keys of the background item
             # that ran last, not of the one that was prepared last
             self._set('pause_resume_key', self.pause_resume)
-        self.set_item_onset()
 
         if self.dummy_mode == 'no':
             self._wait_until_unlocked()
+            self._reset_key_log()
             self._start_keys()
             self._show_message('Initializing audio playback')
             if self.ram_cache == 'no':
@@ -145,7 +145,8 @@ class AudioDirectPlay(AudioDirectStreamItem):
             else:
                 self._play(*args)
         else:
-            self._set_stimulus_onset()
+            self._clear_log_variables()
+            self.set_item_onset()
             self._set_xruns('dummy mode')
             self._show_message('Dummy mode enabled, NOT playing audio')
 
@@ -200,8 +201,9 @@ class AudioDirectPlay(AudioDirectStreamItem):
         # phase): it is written right after the onset
         chunk_end = data_length / frame_bytes / self.samplerate * 1000
         self._show_message(f"Chunk size: {data_length} bytes")
-        self.start_time = self._set_stimulus_onset()
         self._show_message('Starting audio playback')
+        # Right before the first write, which starts the sound
+        self.start_time = self.set_item_onset()
 
         if TIMESTAMP == 1:
             timestamp_list = []
@@ -284,7 +286,7 @@ class AudioDirectPlay(AudioDirectStreamItem):
         elif self.module != PYALSAAUDIO:
             self._write_silence(stream)
 
-        self._set_stimulus_offset()
+        self._set_item_end()
 
         duration_total_exact = self.clock.time() - self.start_time
         duration_playing_audio_exact = duration_total_exact - pause_duration
@@ -294,18 +296,19 @@ class AudioDirectPlay(AudioDirectStreamItem):
 
         if self._flag('continue') == 0 or self.duration_exceeded:
             # Stopped by a key or at the duration: nothing to wait for
-            self.experiment.var.wait_to_finish = 0
+            wait_to_finish = 0
         elif self.duration_check:
             # The sound ended before the duration: wait until the duration,
             # pauses included, has passed
-            self.experiment.var.wait_to_finish = int(round(self.duration - duration_total_exact))
+            wait_to_finish = int(round(self.duration - duration_total_exact))
         else:
             # Until the end of the sound (PortAudio has no drain)
-            self.experiment.var.wait_to_finish = int(round(self.duration - duration_playing_audio))
+            wait_to_finish = int(round(self.duration - duration_playing_audio))
+        self._log('wait_to_finish', wait_to_finish)
         # In the background it doesn't wait: the next items run meanwhile
-        if not self.background and self.experiment.var.wait_to_finish > 0:
-            self._show_message(f"Waiting {self.experiment.var.wait_to_finish} ms for audio to finish")
-            self._sleep(self.experiment.var.wait_to_finish)
+        if not self.background and wait_to_finish > 0:
+            self._show_message(f"Waiting {wait_to_finish} ms for audio to finish")
+            self._sleep(wait_to_finish)
 
         if self.ram_cache == 'no':
             wav_file.close()

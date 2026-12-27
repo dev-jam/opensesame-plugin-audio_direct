@@ -66,20 +66,17 @@ Variables for the log file (experiment.var), also for inline scripts:
   it) and host_api (of the opened device, e.g. 'Windows WASAPI'); 'dummy
   mode' in dummy mode; for SoundDevice also wasapi_exclusive ('yes' when
   exclusive mode is used, else 'no').
-- Set by the play, record and start items: time_stimulus_onset_<item name>
-  and time_stimulus_offset_<item name> (not in dummy mode); for the start
-  items 'NA' until the thread sets them, as the underruns or overruns below;
-  audio_direct_<kind>_key_presses and _key_timestamps, for the start
-  items audio_direct_<kind>_start_key_presses and _key_timestamps (keys
-  and times separated by ';'; named after the items as they were called
-  before 14.0.0: play/record and play/record start).
-- Set by the play and play start items:
-  audio_direct_play_underruns_<item name>, by the record and record
-  start items audio_direct_record_overruns_<item name>: the number of
-  buffer underruns or overruns (PyAlsaAudio), 'unknown' (SoundDevice) or
-  'dummy mode'; set when the playback or recording ends.
-- Set by the play and play start items: wav_duration (ms) and
-  wait_to_finish (ms, not in dummy mode); one variable for all these items.
+- Set by the play and record items: time_<item name>, the onset of the
+  sound or the recording (OpenSesame's own variable, as a sketchpad sets it
+  after its flip), and time_end_<item name>, its end.
+- Also, as audio_direct_<kind>_<name>_<item name> (_log()): key_presses and
+  key_timestamps (keys and times separated by ';'); play: underruns,
+  record: overruns, the number of buffer underruns or overruns
+  (PyAlsaAudio), 'unknown' (SoundDevice) or 'dummy mode'; play:
+  wav_duration and wait_to_finish (ms).
+In the background these are 'NA' until the thread sets them; the onset is
+set before the next item starts. In dummy mode time_end and
+wait_to_finish stay 'NA'.
 """
 
 __author__ = "Bob Rosbag"
@@ -163,6 +160,10 @@ class AudioDirectItem(Item):
             raise OSException(
                 f'Background audio {self._activity} failed\n\nMessage: {error}') from error
 
+    def _log(self, name, value):
+        """Sets a variable of this item for the log file."""
+        self.experiment.var.set(f'audio_direct_{self.kind}_{name}_{self.name}', value)
+
     def _set_xruns(self, value):
         """Logs the buffer underruns (play) or overruns (record) of this
         item: a number (PyAlsaAudio), 'unknown' (SoundDevice) or 'dummy
@@ -170,18 +171,10 @@ class AudioDirectItem(Item):
         doesn't report them for blocking streams, and ALSA reports them one
         write late, also those of the idle stream between two sounds.
         """
-        xruns = 'underruns' if self.kind == 'play' else 'overruns'
-        self.experiment.var.set(f'audio_direct_{self.kind}_{xruns}_{self.name}', value)
+        self._log('underruns' if self.kind == 'play' else 'overruns', value)
 
-    def _set_stimulus_onset(self):
-        timestamp = self.clock.time()
-        self.experiment.var.set(f"time_stimulus_onset_{self.name}", timestamp)
-        return timestamp
-
-    def _set_stimulus_offset(self):
-        timestamp = self.clock.time()
-        self.experiment.var.set(f"time_stimulus_offset_{self.name}", timestamp)
-        return timestamp
+    def _set_item_end(self, value=None):
+        self.experiment.var.set(f'time_end_{self.name}', self.clock.time() if value is None else value)
 
 
 class AudioDirectControlItem(AudioDirectItem):
@@ -298,11 +291,8 @@ class AudioDirectStreamItem(AudioDirectItem):
             for action in ACTIONS:
                 if not self._get(action, False):
                     self._set(action, False)
-            self._key_log = f'audio_direct_{self.kind}_start'
-        else:
-            self._key_log = f'audio_direct_{self.kind}'
         self._flags = {'continue': 1, 'execute_pause': 0}
-        if not self.background or not self._get('thread_running', 0):
+        if not self._get('thread_running', 0):
             self._reset_key_log()
 
         self.kb = Keyboard(self.experiment, timeout=KEY_TIMEOUT)
@@ -315,8 +305,10 @@ class AudioDirectStreamItem(AudioDirectItem):
             self._win_keyboard = WinKeyboard(self.clock, self._keylist)
 
     def _reset_key_log(self):
-        self.experiment.var.set(f'{self._key_log}_key_presses', '')
-        self.experiment.var.set(f'{self._key_log}_key_timestamps', '')
+        self._key_presses = ''
+        self._key_timestamps = ''
+        self._log('key_presses', '')
+        self._log('key_timestamps', '')
 
     def _parse_keys(self, keys, label):
         if keys == '':
@@ -368,7 +360,6 @@ class AudioDirectStreamItem(AudioDirectItem):
             # The previous thread was not joined by a control item (it
             # has ended, the device is unlocked): raise its error
             self._join_thread()
-        self._reset_key_log()
         self._clear_log_variables()
         self._started = threading.Event()
         # On a copy: this item can be prepared for its next run while the
@@ -394,9 +385,11 @@ class AudioDirectStreamItem(AudioDirectItem):
         previous cycle, and leave out variables that don't exist when it
         first runs.
         """
-        for name in 'onset', 'offset':
-            self.experiment.var.set(f'time_stimulus_{name}_{self.name}', 'NA')
+        self.set_item_onset('NA')
+        self._set_item_end('NA')
         self._set_xruns('NA')
+        if self.kind == 'play':
+            self._log('wait_to_finish', 'NA')
 
     def _set_started(self):
         """Lets the next item start (in the background only)."""
@@ -510,9 +503,10 @@ class AudioDirectStreamItem(AudioDirectItem):
                 self._set_flag('execute_pause', 0)
 
     def _log_keys(self, key1, time1):
-        for name, value in (('key_presses', key1), ('key_timestamps', time1)):
-            var = f'{self._key_log}_{name}'
-            self.experiment.var.set(var, getattr(self.experiment.var, var) + f"{value};")
+        self._key_presses += f'{key1};'
+        self._key_timestamps += f'{time1};'
+        self._log('key_presses', self._key_presses)
+        self._log('key_timestamps', self._key_timestamps)
 
     def _check_duration(self):
         if self.clock.time() - self.start_time >= self.duration:

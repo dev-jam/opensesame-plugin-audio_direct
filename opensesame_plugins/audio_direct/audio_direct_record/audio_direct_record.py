@@ -144,10 +144,10 @@ class AudioDirectRecord(AudioDirectStreamItem):
             self._set('pause_resume_key', self.pause_resume)
             # Only a stop can end it: the wait checks this
             self._set('infinite', int(not self.duration_check and not self._allowed_responses_stop))
-        self.set_item_onset()
 
         if self.dummy_mode == 'no':
             self._wait_until_unlocked()
+            self._reset_key_log()
             self._start_keys()
             self._show_message('Initializing audio recording')
             args = (self.device, self.wav_file, self.period_size, self.delay_stop)
@@ -156,20 +156,21 @@ class AudioDirectRecord(AudioDirectStreamItem):
             else:
                 self._record(*args)
         else:
-            self._set_stimulus_onset()
+            self._clear_log_variables()
+            self.set_item_onset()
             self._set_xruns('dummy mode')
             self._show_message('Dummy mode enabled, NOT recording audio')
 
     def _record(self, stream, wav_file, chunk, delay_stop):
-        pause_duration = 0
         self.overruns = 0
         self.duration_exceeded = False
 
         frames = []
-        self.start_time = self._set_stimulus_onset()
+        self._show_message('Starting audio recording')
+        # Right before the first read, which starts the ALSA stream
+        self.start_time = self.set_item_onset()
         # Not after the first read, which waits for a whole period
         self._set_started()
-        self._show_message('Starting audio recording')
 
         if TIMESTAMP == 1:
             timestamp_list = []
@@ -178,10 +179,18 @@ class AudioDirectRecord(AudioDirectStreamItem):
             self._show_message(self.clock.time())
 
         while True:
+            # First: a check of the keys takes about 1 ms
+            self._process_data(stream, wav_file, chunk, frames)
+
+            if TIMESTAMP == 1:
+                timestamp_list.append(str(self.clock.time()))
+            elif TIMESTAMP == 2:
+                self._show_message(self.clock.time())
+
             if self._keylist:
                 self._check_keys()
             if self._paused():
-                pause_duration += self._wait_while_paused(stream)
+                self._wait_while_paused(stream)
             if self.duration_check and not self.duration_exceeded:
                 self._check_duration()
             if self._flag('continue') == 0 or self.duration_exceeded:
@@ -194,18 +203,11 @@ class AudioDirectRecord(AudioDirectStreamItem):
                     self._show_message('Stopped audio recording')
                 break
 
-            self._process_data(stream, wav_file, chunk, frames)
-
-            if TIMESTAMP == 1:
-                timestamp_list.append(str(self.clock.time()))
-            elif TIMESTAMP == 2:
-                self._show_message(self.clock.time())
-
         if self.module == PYALSAAUDIO:
             stream.drop()
             self._show_message('ALSA stream stopped')
 
-        self._set_stimulus_offset()
+        self._set_item_end()
 
         self._show_message('Processing audio data done!')
         time_elapsed_processing = int(round(self.clock.time() - self.start_time))
