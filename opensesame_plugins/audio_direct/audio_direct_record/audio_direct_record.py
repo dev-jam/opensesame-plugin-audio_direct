@@ -167,6 +167,7 @@ class AudioDirectRecord(AudioDirectStreamItem):
 
         frames = []
         self._show_message('Starting audio recording')
+        self._empty_input_buffer(stream)
         # Right before the first read, which starts the ALSA stream
         self.start_time = self.set_item_onset()
         # Not after the first read, which waits for a whole period
@@ -191,6 +192,7 @@ class AudioDirectRecord(AudioDirectStreamItem):
                 self._check_keys()
             if self._paused():
                 self._wait_while_paused(stream)
+                self._empty_input_buffer(stream)
             if self.duration_check and not self.duration_exceeded:
                 self._check_duration()
             if self._flag('continue') == 0 or self.duration_exceeded:
@@ -259,6 +261,23 @@ class AudioDirectRecord(AudioDirectStreamItem):
                 except Exception as e:
                     raise OSException(f"Error creating sound file: {e}")
         return output_file
+
+    def _empty_input_buffer(self, stream):
+        """Throws away what a SoundDevice stream has captured before the
+        recording starts or goes on: the stream runs from the init item on,
+        so its buffer still holds sound from before the onset (up to the
+        whole buffer). ALSA's own stream starts at the first read.
+        """
+        if self.module != SOUNDDEVICE:
+            return
+        # WASAPI reports one packet at a time; new frames keep coming in, so
+        # stop when less than 1 ms is left
+        while True:
+            frames = stream.read_available
+            if frames:
+                stream.read(frames)
+            if frames < self.samplerate / 1000:
+                break
 
     def _process_data(self, stream, wav_file, chunk, frames):
         # Read data from device
