@@ -107,13 +107,11 @@ WASAPI = 'Windows WASAPI'
 # Debug tool: 1 prints the time of every period at the end, 2 prints it
 # right away
 TIMESTAMP = 0
-# Seconds between two checks of a paused playback or recording, and during
-# the delay before the start
+# Seconds between two checks of a paused playback or recording
 PAUSE_POLL_TIME = 0.001
 # ms that a key check waits for a key during playback or recording
 KEY_TIMEOUT = 1
-# Seconds before the end of a background delay from which the thread
-# busy-waits: time.sleep() can end later than asked (Linux: about 0.1 ms;
+# Seconds before the end of a wait in a thread from which it busy-waits: time.sleep() can end later than asked (Linux: about 0.1 ms;
 # Windows with Python 3.10: in steps of the timer resolution, 1 ms or more)
 SLEEP_MARGIN = 0.002
 # Settings of the control items
@@ -329,14 +327,6 @@ class AudioDirectStreamItem(AudioDirectItem):
         self._show_message(f"allowed {label.lower()} keys set to {allowed}")
         return allowed
 
-    def _check_delay(self, name, label):
-        value = getattr(self.var, name)
-        if not isinstance(value, int):
-            raise OSException(f'{label} should be an integer')
-        if value < 0:
-            raise OSException(f'{label} can not be negative')
-        return value
-
     def _check_ram_cache(self, label):
         self.ram_cache = self.var.ram_cache
         if self.ram_cache not in ('yes', 'no'):
@@ -395,8 +385,8 @@ class AudioDirectStreamItem(AudioDirectItem):
         start_background_timing(self.experiment, f'audio_direct_{self.kind}')
         thread.start()
         # The next item starts only when the thread has written the first
-        # period (play) or is about to read it (record), or waits for its
-        # delay: so the main thread can't keep it from starting
+        # period (play) or is about to read it (record): so the main thread
+        # can't keep it from starting
         self._started.wait()
 
     def _clear_log_variables(self):
@@ -448,29 +438,6 @@ class AudioDirectStreamItem(AudioDirectItem):
                     time.sleep(rest - SLEEP_MARGIN)
         else:
             self.clock.sleep(ms)
-
-    def _wait_delay(self, ms):
-        """Waits for the delay before the start; returns False when a stop
-        item or key ended it.
-        """
-        if not self.background and not self._keylist:
-            self._sleep(ms)
-            return True
-        end = time.perf_counter() + ms / 1000
-        while True:
-            rest = end - time.perf_counter()
-            if self._flag('continue') == 0:
-                self._show_message(f'Stopped audio {self._activity} during the delay')
-                self._clear_log_variables()
-                self._set_xruns(0 if self.module == PYALSAAUDIO else 'unknown')
-                return False
-            if rest <= 0:
-                return True
-            if rest > SLEEP_MARGIN:
-                if self._keylist:
-                    # get_key() with a timeout busy-waits (legacy backend)
-                    self._check_keys(timeout=0)
-                time.sleep(min(rest - SLEEP_MARGIN, PAUSE_POLL_TIME))
 
     def _wait_while_paused(self, stream, drop_on_duration=False):
         """Waits until resumed or stopped; returns the pause duration (ms).

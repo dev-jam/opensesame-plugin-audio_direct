@@ -43,7 +43,6 @@ class AudioDirectPlay(AudioDirectStreamItem):
     def reset(self):
         self.var.filename = ''
         self.var.duration = 'sound'
-        self.var.delay = 0
         self.var.pause_resume = ''
         self.var.stop = ''
         self.var.run_in_background = 'no'
@@ -57,8 +56,6 @@ class AudioDirectPlay(AudioDirectStreamItem):
         self.filename = self.experiment.pool[self.var.filename]
         self._check_ram_cache('Preload')
         self._init_keys()
-        self.delay = self._check_delay('delay', 'Delay')
-        self.delay_check = self.delay > 0
 
         # Also in dummy mode, so that a dummy test fails like the lab would
         self._load_file()
@@ -134,21 +131,15 @@ class AudioDirectPlay(AudioDirectStreamItem):
             # that ran last, not of the one that was prepared last
             self._set('pause_resume_key', self.pause_resume)
         self.set_item_onset()
-        _start_time = self.clock.time()
 
         if self.dummy_mode == 'no':
             self._wait_until_unlocked()
-            if self.delay_check:
-                time_passed = self.clock.time() - _start_time
-                delay = round(self.delay - time_passed, 1)
-            else:
-                delay = self.delay
             self._start_keys()
             self._show_message('Initializing audio playback')
             if self.ram_cache == 'no':
-                args = (self.device, self.wav_file, self.period_size, delay)
+                args = (self.device, self.wav_file, self.period_size)
             else:
-                args = (self.device, self.wav_file, self.data_size, delay, self.wav_file_data)
+                args = (self.device, self.wav_file, self.data_size, self.wav_file_data)
             if self.background:
                 self._start_thread('_play', args)
             else:
@@ -187,7 +178,7 @@ class AudioDirectPlay(AudioDirectStreamItem):
                 time.sleep(PAUSE_POLL_TIME)
         return sound_end, pause_duration
 
-    def _play(self, stream, wav_file, chunk, delay, wav_data=None):
+    def _play(self, stream, wav_file, chunk, wav_data=None):
         period = 0
         pause_duration = 0
         underruns = 0
@@ -209,16 +200,6 @@ class AudioDirectPlay(AudioDirectStreamItem):
         # phase): it is written right after the onset
         chunk_end = data_length / frame_bytes / self.samplerate * 1000
         self._show_message(f"Chunk size: {data_length} bytes")
-        if self.delay_check:
-            if delay >= 1:
-                self._show_message(f"Delaying audio playback for {delay} ms")
-                self._set_started()
-                if not self._wait_delay(delay):
-                    self.experiment.var.wait_to_finish = 0
-                    if self.ram_cache == 'no':
-                        wav_file.close()
-                    return
-                self._show_message('Delay done')
         self.start_time = self._set_stimulus_onset()
         self._show_message('Starting audio playback')
 

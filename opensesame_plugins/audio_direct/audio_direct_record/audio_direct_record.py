@@ -48,7 +48,6 @@ class AudioDirectRecord(AudioDirectStreamItem):
         self.var.filename = ''
         self.var.file_exists_action = 'yes'
         self.var.duration = 'infinite'
-        self.var.delay_start = 0
         self.var.delay_stop = 0
         self.var.pause_resume = ''
         self.var.stop = ''
@@ -89,9 +88,9 @@ class AudioDirectRecord(AudioDirectStreamItem):
             raise OSException(
                 f'Duration should be infinite or a positive integer (ms), not {self.var.duration}')
 
-        self.delay_start = self._check_delay('delay_start', 'Start delay')
-        self.delay_start_check = self.delay_start > 0
-        self.delay_stop = self._check_delay('delay_stop', 'Stop delay')
+        self.delay_stop = self.var.delay_stop
+        if not isinstance(self.delay_stop, int) or self.delay_stop < 0:
+            raise OSException(f'Stop delay should be 0 or a positive integer (ms), not {self.delay_stop}')
 
         if self.dummy_mode == 'no':
             try:
@@ -146,22 +145,12 @@ class AudioDirectRecord(AudioDirectStreamItem):
             # Only a stop can end it: the wait checks this
             self._set('infinite', int(not self.duration_check and not self._allowed_responses_stop))
         self.set_item_onset()
-        _start_time = self.clock.time()
 
         if self.dummy_mode == 'no':
             self._wait_until_unlocked()
-
-            if self.delay_start_check:
-                self._show_message(f"Requested audio recording delay: {self.delay_start} ms")
-                time_passed = self.clock.time() - _start_time
-                self._show_message(f"Time passed: {time_passed} ms")
-                delay_start = round(self.delay_start - time_passed, 1)
-            else:
-                delay_start = self.delay_start
-
             self._start_keys()
             self._show_message('Initializing audio recording')
-            args = (self.device, self.wav_file, self.period_size, delay_start, self.delay_stop)
+            args = (self.device, self.wav_file, self.period_size, self.delay_stop)
             if self.background:
                 self._start_thread('_record', args)
             else:
@@ -171,21 +160,12 @@ class AudioDirectRecord(AudioDirectStreamItem):
             self._set_xruns('dummy mode')
             self._show_message('Dummy mode enabled, NOT recording audio')
 
-    def _record(self, stream, wav_file, chunk, delay_start, delay_stop):
+    def _record(self, stream, wav_file, chunk, delay_stop):
         pause_duration = 0
         self.overruns = 0
         self.duration_exceeded = False
 
         frames = []
-        if self.delay_start_check:
-            if delay_start >= 1:
-                self._show_message(f"Delaying audio recording for {delay_start} ms")
-                self._set_started()
-                if not self._wait_delay(delay_start):
-                    # Nothing was recorded: an empty wave file
-                    wav_file.close()
-                    return
-                self._show_message('Delay done')
         self.start_time = self._set_stimulus_onset()
         # Not after the first read, which waits for a whole period
         self._set_started()

@@ -21,11 +21,6 @@ controls = [
         "name": "line_edit_duration"
     }, {
         "type": "line_edit",
-        "var": "delay",
-        "label": "Delay (ms)",
-        "name": "line_edit_delay"
-    }, {
-        "type": "line_edit",
         "var": "pause_resume",
         "label": "Pause/Resume keys (separated by ;)",
         "name": "line_edit_pause_resume"

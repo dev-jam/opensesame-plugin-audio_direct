@@ -26,11 +26,6 @@ controls = [
         "name": "line_edit_duration"
     }, {
         "type": "line_edit",
-        "var": "delay_start",
-        "label": "Start delay (ms)",
-        "name": "line_edit_delay_start"
-    }, {
-        "type": "line_edit",
         "var": "delay_stop",
         "label": "Stop delay (ms)",
         "name": "line_edit_delay_stop"
