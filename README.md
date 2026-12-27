@@ -53,6 +53,21 @@ The *Stop delay* of the record item keeps recording this many ms after the stop 
 **Stopping a playback** (a stop key, or a control item with *stop*): the periods that are still queued (up to one buffer) are played, so the sound ends without a click, up to one buffer after the stop (e.g. 93 ms with 4 periods of 1024 frames at 44.1 kHz); a smaller buffer ends it sooner. With PyAlsaAudio the keys are also checked while the last periods of a sound play.
 
 
+## Measured timing
+
+Measured with the sound detection of a BITSI 2018 buttonbox and, for the recordings, a cable from the line out to the line in: onboard sound card (Realtek), 16 bit, 4 periods of 1024 frames, backend legacy, 44.1 kHz on Linux and 48 kHz on Windows 11. Median and range in ms, of 60 sounds and 10 recordings. Another sound card gives other values.
+
+| System | Module and device | `time_[item_name]` to the sound | Playing and recording together |
+|---|---|---|---|
+| Linux | PyAlsaAudio, "hw:" | 1 (0 to 2) | 0.6 (-0.1 to 1.7) |
+| Linux | SoundDevice, "(hw:X,Y)" | 1 (0 to 2) | 1.0 (-0.4 to 1.7) |
+| Windows | SoundDevice, WASAPI exclusive mode | 2 (1 to 2) | 3.1 (2.3 to 4.0) |
+| Windows | SoundDevice, MME | 10 (10 to 12) | 20 (19 to 21) |
+| Windows | SoundDevice, WASAPI shared mode | 17 (13 to 22) | 24 (14 to 25) |
+
+The last column is how much later the sound starts in the recording than the timestamps of both items say. In the background the times were the same as in the foreground. In WASAPI exclusive mode the first 0.8 ms of each sound was not heard.
+
+
 ## Devices and files
 
 Linux (PyAlsaAudio): "hw:" devices use the sound card directly, so the card must support the bit depth, sample rate and number of channels; "plughw:" devices let ALSA convert what the card doesn't support.
