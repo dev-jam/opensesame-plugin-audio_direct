@@ -23,6 +23,7 @@ __author__ = "Bob Rosbag"
 __license__ = "GPL-3.0-or-later"
 
 import os
+import time
 import wave
 
 from libopensesame.exceptions import OSException
@@ -31,6 +32,9 @@ from libopensesame.oslogging import oslogger
 
 from ..audio_direct_item import AudioDirectStreamItem, PYALSAAUDIO, SOUNDDEVICE, TIMESTAMP
 from ..qt_mode_icon import QtModeIcon
+
+# Seconds between two looks for a packet of a WASAPI exclusive stream
+PACKET_POLL_TIME = .001
 
 
 class AudioDirectRecord(AudioDirectStreamItem):
@@ -290,13 +294,26 @@ class AudioDirectRecord(AudioDirectStreamItem):
             if l < 0:
                 self.overruns += 1
         elif self.module == SOUNDDEVICE:
-            data = bytes(stream.read(chunk)[0])
+            data = self._read_packet(stream) if self._get('read_packets', False) else bytes(stream.read(chunk)[0])
 
         # save data to file/ram
         if self.ram_cache == 'yes':
             frames.append(data)
         else:
             wav_file.writeframes(data)
+
+    def _read_packet(self, stream):
+        """Waits for the next packet of a WASAPI exclusive stream and returns
+        all of it. After a read that ends inside a packet, PortAudio (19.7.0)
+        keeps the rest in a buffer that can be too small for it, and drops
+        what doesn't fit without an error: with reads of 1024 frames and
+        packets of 672, 128 frames were lost every 13312 frames.
+        """
+        while True:
+            frames = stream.read_available
+            if frames:
+                return bytes(stream.read(frames)[0])
+            time.sleep(PACKET_POLL_TIME)
 
 
 class QtAudioDirectRecord(AudioDirectRecord, QtModeIcon):

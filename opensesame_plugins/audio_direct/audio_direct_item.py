@@ -38,7 +38,8 @@ Inline scripts may use these attributes: keep their names and types.
   device in device_dict) and host_api_dict (the host APIs of
   SoundDevice); locked and thread_running (0/1); silence_frames (play: the
   frames of silence that the play items write after a sound and at a
-  pause, WASAPI exclusive mode only, else 0).
+  pause, WASAPI exclusive mode only, else 0); read_packets (record: True in
+  WASAPI exclusive mode, else False: read packets instead of periods).
 - Set by a background item: thread, thread_error (exception of the thread,
   or None), continue and execute_pause (0/1), pause_resume_key (the
   pause/resume keys as entered); the record item also sets infinite (1 when
