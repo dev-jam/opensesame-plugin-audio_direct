@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.0.0] - 2026-12-27
 
 - added: first version, a new plugin that replaces opensesame-plugin-audio_low_latency for new experiments, made from its version 14.2.4. Its history until then is in the changelog of that plugin. The differences:
 - changed: 6 items instead of 14. audio_direct_play and audio_direct_record have the setting *Run in the background* (before: the _fg and _bg_start items); audio_direct_play_control and audio_direct_record_control have the setting *Action* with wait, stop, pause or resume (before: four items). Both settings can come from a variable, and the icon shows the mode
@@ -19,3 +19,6 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - fixed: with PyAlsaAudio and a device of a sound server (seen with PulseAudio), the first recording began with the sound from the init item on, up to 24 s, and was that much longer than its duration. Devices of a sound card ("hw:", "plughw:") didn't have this
 - fixed: a recording in WASAPI exclusive mode missed short parts, without an error: with 4 periods of 1024 frames (48 kHz, Realtek) 2.7 ms every 0.28 s. It now reads whole packets of the sound card instead of whole periods, so its duration is rounded to those. With a much larger buffer (24 periods) about 1% is still missing: see the README
 - added: overruns are counted for a recording in WASAPI exclusive mode, whose small buffer can overflow (before: "unknown", so a missing part went unnoticed)
+
+[Unreleased]: https://github.com/dev-jam/opensesame-plugin-audio_direct/compare/1.0.0...HEAD
+[1.0.0]: https://github.com/dev-jam/opensesame-plugin-audio_direct/releases/tag/1.0.0
