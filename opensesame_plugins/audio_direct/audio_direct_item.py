@@ -22,10 +22,6 @@ Shared code of the Audio Direct items.
 
 The item types are audio_direct_<kind>_init, _fg (foreground) and
 _bg_start, _bg_wait, _bg_stop, _bg_pause and _bg_resume (background).
-Before 14.0.0, _fg was audio_direct_<kind> and the background items
-had no bg_ (e.g. audio_direct_play_start); each item's __init__.py
-lists its old type in aliases, so experiments made before still work.
-The shared state and the log variables kept their names.
 
 The items share their state on the experiment, as
 experiment.audio_direct_<kind>_<name>, where kind is play or record.
@@ -37,9 +33,8 @@ Inline scripts may use these attributes: keep their names and types.
   periods and buffer_time; module_list, device_dict and
   device_selected_dict (devices per module, for the GUI), device_index_dict
   and device_host_api_dict (the library's index and the host API of each
-  device in device_dict), host_api_dict (the host APIs of SoundDevice) and
-  unusable_device_dict (per module the devices left out: {name: host
-  API}); locked and thread_running (0/1); silence_frames (play: the
+  device in device_dict) and host_api_dict (the host APIs of
+  SoundDevice); locked and thread_running (0/1); silence_frames (play: the
   frames of silence that the play items write after a sound and at a
   pause, WASAPI exclusive mode only, else 0).
 - Set by the start item: thread, thread_error (exception of the thread, or
@@ -103,12 +98,7 @@ from .win_keyboard import WinKeyboard
 
 PYALSAAUDIO = 'PyAlsaAudio (Linux only)'
 SOUNDDEVICE = 'SoundDevice (PortAudio)'
-# Removed after 12.0.2: the init items refuse it with a message
-PYAUDIO = 'PyAudio (PortAudio)'
-# Host API setting of experiments made with 13.1.0 or earlier: the first
-# device with the chosen name, of any host API. The GUI no longer offers it.
-ALL_HOST_APIS = 'all'
-# Host API that the GUI shows for PyAlsaAudio, which uses ALSA directly
+# Host API of PyAlsaAudio, which uses ALSA directly
 ALSA = 'ALSA'
 WASAPI = 'Windows WASAPI'
 

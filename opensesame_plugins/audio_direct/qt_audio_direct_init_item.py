@@ -49,7 +49,7 @@ class QtAudioDirectInitItem(QtAutoPlugin):
         # The host API chosen per module, when switching modules
         self.host_api_selected = {}
         if self.var.host_api not in self._host_api_list(self.current_module):
-            # 'all' (13.1.0 or earlier) or not available here
+            # Not available here, e.g. on another computer
             self.var.host_api = self._device_host_api(self.current_module, self.var.device_name)
 
         self.combobox_module.clear()
@@ -64,9 +64,8 @@ class QtAudioDirectInitItem(QtAutoPlugin):
         return self._get('host_api_dict').get(module, [])
 
     def _device_host_api(self, module, device_name):
-        """Returns the host API of the device that the init item opens with
-        host API 'all': the first device with that name, else the first
-        device of the module.
+        """Returns the host API of the first device with that name, else of
+        the first device of the module.
         """
         if module == PYALSAAUDIO:
             return ALSA

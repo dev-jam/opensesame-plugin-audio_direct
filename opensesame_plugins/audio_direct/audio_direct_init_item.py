@@ -41,7 +41,7 @@ from libopensesame.exceptions import OSException
 from libopensesame.oslogging import oslogger
 
 from .background_timing import end_background_timing
-from .audio_direct_item import AudioDirectItem, ALL_HOST_APIS, PYALSAAUDIO, PYAUDIO, SOUNDDEVICE, WASAPI
+from .audio_direct_item import AudioDirectItem, ALSA, PYALSAAUDIO, SOUNDDEVICE, WASAPI
 
 MODULES_ENABLED = ['alsaaudio', 'sounddevice']
 # Versions of opensesame-plugin-radboudbox that protect the timing of their
@@ -97,14 +97,7 @@ class AudioDirectInitItem(AudioDirectItem):
         self.var.channels = 2
         self.var.period_size = 1024
         self.var.periods = 4
-        # The GUI replaces it by the host API of the device
-        self.var.host_api = ALL_HOST_APIS
         self.var.wasapi_exclusive = 'no'
-
-        self.pyalsaaudio_module_name = PYALSAAUDIO
-        self.sounddevice_module_name = SOUNDDEVICE
-        self.experiment.pyalsaaudio_module_name = PYALSAAUDIO
-        self.experiment.sounddevice_module_name = SOUNDDEVICE
 
         # (index, name, host API) per device
         devices = {}
@@ -121,12 +114,8 @@ class AudioDirectInitItem(AudioDirectItem):
         self._set('device_host_api_dict', {})
         # The host APIs per module (SoundDevice)
         self._set('host_api_dict', {})
-        # Devices left out, with their host API, for the error message
-        self._set('unusable_device_dict', {})
         for module in (PYALSAAUDIO, SOUNDDEVICE):
             usable = [device for device in devices.get(module, []) if device[2] not in UNUSABLE_HOST_APIS]
-            self._get('unusable_device_dict')[module] = {name: host_api for _, name, host_api in devices.get(module, [])
-                                                         if host_api in UNUSABLE_HOST_APIS}
             if usable:
                 self._get('module_list').append(module)
                 self._get('device_dict')[module] = [name for _, name, _ in usable]
@@ -141,6 +130,8 @@ class AudioDirectInitItem(AudioDirectItem):
         module_list = self._get('module_list')
         self.var.module = module_list[0] if module_list else ''
         self.var.device_name = self._get('device_dict').get(self.var.module, [''])[0]
+        self.var.host_api = ALSA if self.var.module == PYALSAAUDIO else \
+            self._get('device_host_api_dict').get(self.var.module, [''])[0]
 
     def _alsa_devices(self):
         try:
@@ -255,11 +246,11 @@ class AudioDirectInitItem(AudioDirectItem):
     def _find_device(self):
         """Returns the library's index of the chosen device. SoundDevice:
         only the devices of the chosen host API count; with duplicate names
-        the first device is used.
+        the first of them is used.
         """
         device_list = self._get('device_dict')[self.module]
         positions = range(len(device_list))
-        if self.module != PYALSAAUDIO and self.host_api != ALL_HOST_APIS:
+        if self.module != PYALSAAUDIO:
             host_api_list = self._get('host_api_dict')[self.module]
             if self.host_api in UNUSABLE_HOST_APIS:
                 raise OSException(f'Host API {self.host_api} can\'t be used: {UNUSABLE_HOST_APIS[self.host_api]}\n\n'
@@ -271,12 +262,7 @@ class AudioDirectInitItem(AudioDirectItem):
             positions = [i for i in positions if host_apis[i] == self.host_api]
         names = [device_list[i] for i in positions]
         if self.device_name not in names:
-            host_api = self._get('unusable_device_dict')[self.module].get(self.device_name)
-            if host_api is not None and self.host_api in (ALL_HOST_APIS, host_api):
-                raise OSException(f'Device {self.device_name} uses {host_api}, which the plugin can\'t use: '
-                                  f'{UNUSABLE_HOST_APIS[host_api]}\n\n'
-                                  f'Available devices: {", ".join(names)}')
-            host_api_text = f' and host API {self.host_api}' if self.host_api != ALL_HOST_APIS and self.module != PYALSAAUDIO else ''
+            host_api_text = f' and host API {self.host_api}' if self.module != PYALSAAUDIO else ''
             raise OSException(f'Device {self.device_name} is not available for module {self.module}{host_api_text}\n\n'
                               f'Available devices: {", ".join(names)}')
         position = positions[names.index(self.device_name)]
@@ -588,10 +574,6 @@ class AudioDirectInitItem(AudioDirectItem):
         self.dummy_mode = self.var.dummy_mode
         self.verbose = self.var.verbose
         self.module = self.var.module
-        if self.module == PYAUDIO:
-            # Also in dummy mode, so that a test fails like the lab would
-            raise OSException(f'{PYAUDIO} is no longer supported: choose {SOUNDDEVICE}, '
-                              f'which lists the same devices')
         self.device_name = self.var.device_name
         self.host_api = self.var.host_api
         wasapi_exclusive = self.var.wasapi_exclusive
@@ -652,8 +634,6 @@ class AudioDirectInitItem(AudioDirectItem):
         self._set_var('samplerate', self.samplerate)
         self._set_var('channels', self.channels)
 
-        # reset experimental variables
-        self._set('background', None)
         self._set('thread_running', 0)
 
     def _positive_int(self, name, label):
