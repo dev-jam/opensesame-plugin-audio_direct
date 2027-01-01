@@ -316,6 +316,15 @@ class AudioDirectInitItem(AudioDirectItem):
 
         self._show_message('Audio device opened')
 
+        try:
+            self._check_alsa_parameters()
+        except OSException:
+            # Not on the experiment yet, so nothing else closes it
+            self.device.close()
+            del self.device
+            raise
+
+    def _check_alsa_parameters(self):
         # The parameters that ALSA reports for this device
         device_info = self.device.info()
         error_msg_list = []
@@ -546,17 +555,21 @@ class AudioDirectInitItem(AudioDirectItem):
         # number of periods; PortAudio and the sound card round it (see
         # buffer_size_actual)
         latency = (self.periods - 1) * self.period_size / self.samplerate
+        stream = None
         try:
-            self.device = stream_class(samplerate=float(self.samplerate),
-                                       dtype=SOUNDDEVICE_FORMATS[self.bitdepth],
-                                       blocksize=int(self.period_size),
-                                       latency=latency,
-                                       device=int(self.device_index),
-                                       channels=int(self.channels),
-                                       extra_settings=extra_settings)
+            stream = stream_class(samplerate=float(self.samplerate),
+                                  dtype=SOUNDDEVICE_FORMATS[self.bitdepth],
+                                  blocksize=int(self.period_size),
+                                  latency=latency,
+                                  device=int(self.device_index),
+                                  channels=int(self.channels),
+                                  extra_settings=extra_settings)
             self._show_message("Audio device opened")
-            self.device.start()
+            stream.start()
+            self.device = stream
         except Exception as e:
+            if stream is not None:
+                stream.close()
             default_samplerate = sounddevice.query_devices(self.device_index)['default_samplerate']
             raise OSException(
                 f'Could not start audio device\n\nMessage: {e}{self._sample_rate_hint(e, default_samplerate)}')

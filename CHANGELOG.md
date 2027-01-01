@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - added: a warning when two init items of the same kind are prepared together (e.g. both in one sequence): the last one replaced the device and the settings of the first without a message
 - fixed: an init item that was prepared again (e.g. in a loop) closed the device while a background item still used it. It now stops that item first, with a warning
 - fixed: a "plughw:" device gave an error when the sound card didn't support the sample rate or the number of channels, while ALSA converts these (as the README says). The period size is then compared by its duration
+- fixed: after an error about settings that the device doesn't support, the audio device stayed open
 
 ## [1.0.0] - 2026-12-27
 
