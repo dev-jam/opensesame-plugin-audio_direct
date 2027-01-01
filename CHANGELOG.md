@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- fixed: the message that the module, host API or device of an init item isn't available on this computer (1.1.0) was usually not shown: OpenSesame loads the items in the background after opening an experiment, and drops their messages. It now comes when you open the item
+- changed: that message stays until you close it, instead of 5 s
+
 ## [1.1.0] - 2027-01-01
 
 - fixed: a play or record item, or a control item with *wait*, waited forever for an earlier background item that could not end any more: a recording without a duration or stop key, or a playback or recording that was paused without a duration or keys. That is now an error that says which item still runs
