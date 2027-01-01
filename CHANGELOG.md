@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2027-01-02
+
+- fixed: the message that the module, host API or device of an init item isn't available on this computer (1.1.0) was usually not shown: OpenSesame loads the items in the background after opening an experiment, and drops their messages. It now comes when you open the item
+- changed: that message stays until you close it, instead of 5 s
+
 ## [1.1.0] - 2027-01-01
 
 - fixed: a play or record item, or a control item with *wait*, waited forever for an earlier background item that could not end any more: a recording without a duration or stop key, or a playback or recording that was paused without a duration or keys. That is now an error that says which item still runs
@@ -45,6 +50,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - fixed: a recording in WASAPI exclusive mode missed short parts, without an error: with 4 periods of 1024 frames (48 kHz, Realtek) 2.7 ms every 0.28 s. It now reads whole packets of the sound card instead of whole periods, so its duration is rounded to those. With a much larger buffer (24 periods) about 1% is still missing: see the README
 - added: overruns are counted for a recording in WASAPI exclusive mode, whose small buffer can overflow (before: "unknown", so a missing part went unnoticed)
 
-[Unreleased]: https://github.com/dev-jam/opensesame-plugin-audio_direct/compare/1.1.0...HEAD
+[Unreleased]: https://github.com/dev-jam/opensesame-plugin-audio_direct/compare/1.1.1...HEAD
+[1.1.1]: https://github.com/dev-jam/opensesame-plugin-audio_direct/compare/1.1.0...1.1.1
 [1.1.0]: https://github.com/dev-jam/opensesame-plugin-audio_direct/compare/1.0.0...1.1.0
 [1.0.0]: https://github.com/dev-jam/opensesame-plugin-audio_direct/releases/tag/1.0.0

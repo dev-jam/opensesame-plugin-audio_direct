@@ -108,7 +108,12 @@ class QtAudioDirectInitItem(QtAutoPlugin):
                    self._device_list(self.current_module, self.current_host_api))
 
     def _notify_unavailable(self):
-        """Tells once which settings are not available on this computer."""
+        """Tells once which settings are not available on this computer, when
+        the user sees the item. OpenSesame also loads items that are not
+        opened yet (preload_items), and drops their notifications.
+        """
+        if self.tabwidget.current_item() != self.name:
+            return
         unavailable = []
         for name, label, values in (
                 ('module', 'module', self._get('module_list')),
@@ -119,8 +124,9 @@ class QtAudioDirectInitItem(QtAutoPlugin):
             if setting not in values and setting != '' and '{' not in setting and '[' not in setting:
                 unavailable.append(f'{label} "{setting}"')
         if unavailable and unavailable != self.unavailable and self._setting('dummy_mode') != 'yes':
+            # Timeout 0: until the user closes it
             self.extension_manager.fire(
-                'notify', category='info',
+                'notify', category='info', timeout=0,
                 message=f'Not available on this computer: {", ".join(unavailable)}. "{self.name}" keeps '
                         f'this setting until you choose another one.')
         self.unavailable = unavailable
