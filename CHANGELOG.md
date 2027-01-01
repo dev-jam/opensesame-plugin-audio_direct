@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+- fixed: a play or record item, or a control item with *wait*, waited forever for an earlier background item that could not end any more: a recording without a duration or stop key, or a playback or recording that was paused without a duration or keys. That is now an error that says which item still runs
+
 ## [1.0.0] - 2026-12-27
 
 - added: first version, a new plugin that replaces opensesame-plugin-audio_low_latency for new experiments, made from its version 14.2.4. Its history until then is in the changelog of that plugin. The differences:
