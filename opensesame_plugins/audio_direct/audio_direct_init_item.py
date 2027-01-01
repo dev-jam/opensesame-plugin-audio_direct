@@ -154,9 +154,10 @@ class AudioDirectInitItem(AudioDirectItem):
             channels = 'max_output_channels' if self.kind == 'play' else 'max_input_channels'
             return [(card['index'], card['name'], host_apis[card['hostapi']])
                     for card in sounddevice.query_devices() if card[channels] > 0]
-        except (ImportError, OSError) as e:
-            # sounddevice raises an OSError when the PortAudio library is missing
-            self._show_message(f'Could not import sounddevice: {e}')
+        except Exception as e:
+            # An OSError when the PortAudio library is missing, sounddevice's
+            # own PortAudioError (also by the import) when PortAudio can't start
+            self._show_message(f'Could not list the devices of sounddevice: {e}')
             return []
 
     def prepare(self):
