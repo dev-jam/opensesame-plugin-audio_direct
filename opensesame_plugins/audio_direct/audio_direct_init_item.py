@@ -339,17 +339,25 @@ class AudioDirectInitItem(AudioDirectItem):
             return
         real_buffer_size, real_period_size, real_channels, real_samplerate = hw_params
         real_periods = int(real_buffer_size / real_period_size)
+        expected_period_size = self.period_size
+        # These can only differ when ALSA converts (e.g. "plughw:"):
+        # otherwise the check above has found it
+        if real_channels != self.channels or real_samplerate != self.samplerate:
+            self._show_message(f'ALSA converts the audio: the sound card uses {real_channels} channel(s), {real_samplerate} Hz')
+        if real_samplerate != self.samplerate:
+            # The same period in frames of the sound card, which ALSA rounds
+            expected_period_size = self.period_size * real_samplerate / self.samplerate
+            if abs(real_period_size - expected_period_size) < 1:
+                expected_period_size = real_period_size
+            real_periods = round(real_buffer_size / real_period_size)
         error_msg_list = []
-        if real_period_size != self.period_size:
-            error_msg_list.append(f'Period size of {self.period_size} frames not supported. {real_period_size} frames is recommended.\n')
+        if real_period_size != expected_period_size:
+            recommended = round(real_period_size * self.samplerate / real_samplerate)
+            error_msg_list.append(f'Period size of {self.period_size} frames not supported. {recommended} frames is recommended.\n')
         else:
             self._show_message('Chosen period size is supported and use is verified')
         if real_periods != self.periods:
             error_msg_list.append(f'{self.periods} periods per buffer not supported\n')
-        if real_channels != self.channels:
-            error_msg_list.append(f'{self.channels} channel(s) not supported\n')
-        if real_samplerate != self.samplerate:
-            error_msg_list.append(f'Samplerate of {self.samplerate} Hz not supported\n')
         if error_msg_list:
             raise OSException(f'Error with device: {self.device_name}\n{"".join(error_msg_list)}')
 
