@@ -196,6 +196,19 @@ class AudioDirectPlay(AudioDirectStreamItem):
                 break
             time.sleep(min(rest / 1000, PAUSE_POLL_TIME))
 
+    def _wait_until_duration(self, ms):
+        """Waits after the end of the sound (in the foreground); a stop key
+        ends the wait. There is nothing to pause any more.
+        """
+        if not self._keylist:
+            self._sleep(ms)
+            return
+        end = self.clock.time() + ms
+        while self.clock.time() < end and self._flag('continue') == 1:
+            # get_key() with a timeout busy-waits (legacy backend)
+            self._check_keys(timeout=0)
+            time.sleep(PAUSE_POLL_TIME)
+
     def _play(self, stream, wav_file, chunk, wav_data=None):
         period = 0
         pause_duration = 0
@@ -323,7 +336,7 @@ class AudioDirectPlay(AudioDirectStreamItem):
         # In the background it doesn't wait: the next items run meanwhile
         if not self.background and wait_to_finish > 0:
             self._show_message(f"Waiting {wait_to_finish} ms for audio to finish")
-            self._sleep(wait_to_finish)
+            self._wait_until_duration(wait_to_finish)
 
         if self.ram_cache == 'no':
             wav_file.close()
