@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - fixed: a pause gave an error with an ALSA device that can't pause. The queued periods (up to one buffer) are then played first, as with SoundDevice, and the sound or the recording goes on after the pause
 - fixed: with a duration longer than the sound, the stop key of a foreground play item did nothing after the end of the sound: it now ends the wait
 - fixed: under Windows, a background item missed a stop or pause/resume key that was pressed and released between two checks (once per period)
+- fixed: opening an init item on another computer replaced its module, host API and device by those of that computer. The item now keeps them: what isn't available there is added to the list, with a message, until you choose another one
+- fixed: an init item could not be opened when *Dummy Mode* or another setting came from a variable (e.g. {dummy}), and *WASAPI exclusive mode* lost its variable at the next edit
 
 ## [1.0.0] - 2026-12-27
 
