@@ -46,7 +46,9 @@ SEEN = 'audio_direct_seen'
 # Shared by the threads of a playback and a recording
 _lock = threading.RLock()
 _readers = []
+# pygame.event.get() before _shared_get() replaced it, and whether it did
 _original_get = None
+_installed = False
 
 
 def _pass_on(events):
@@ -85,24 +87,29 @@ class LegacyKeyboard:
         self._pressed = collections.deque()
 
     def start(self):
-        global _original_get
+        global _original_get, _installed
         import pygame
         with _lock:
             self._pressed.clear()
-            if not _readers:
+            if not _installed:
                 _original_get = pygame.event.get
                 pygame.event.get = _shared_get
+                _installed = True
             if self not in _readers:
                 _readers.append(self)
 
     def stop(self):
+        global _installed
         import pygame
         with _lock:
             if self in _readers:
                 _readers.remove(self)
-                # Not when something else replaced it meanwhile
-                if not _readers and pygame.event.get is _shared_get:
-                    pygame.event.get = _original_get
+            # When something else replaced it meanwhile (an inline script,
+            # the same in another plugin), that may still call _shared_get():
+            # leave both, without readers it does nothing
+            if not _readers and pygame.event.get is _shared_get:
+                pygame.event.get = _original_get
+                _installed = False
 
     def add(self, event):
         from openexp._keyboard.legacy import invalid_unicode
