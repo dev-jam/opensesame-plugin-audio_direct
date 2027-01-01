@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - fixed: an init item could not be opened when *Dummy Mode* or another setting came from a variable (e.g. {dummy}), and *WASAPI exclusive mode* lost its variable at the next edit
 - fixed: a recording in WASAPI exclusive mode waited forever, also for its duration and a stop, when the sound device gave no audio. After 5 s it now ends with an error
 - fixed: with WASAPI and 1 channel, on a device that only accepts 2 channels, a sound played twice as fast with gaps, and a recording was half as fast with half of it missing (read in the code of PortAudio 19.7.0, which doesn't convert 1 channel to 2 for the way the items play and record). Now the init item gives an error: use 2 channels
+- added: a warning when a device doesn't support the bit depth in WASAPI exclusive mode and PortAudio converts to a lower one. The README said that such a device can't be opened
 
 ## [1.0.0] - 2026-12-27
 
