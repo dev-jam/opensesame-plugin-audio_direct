@@ -174,8 +174,7 @@ class AudioDirectPlay(AudioDirectStreamItem):
                 sound_end += pause_time
                 if self.dropped:
                     break
-            # The Windows key reader sleeps itself
-            elif self._win_keyboard is None:
+            else:
                 time.sleep(PAUSE_POLL_TIME)
         return sound_end, pause_duration
 

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 - fixed: a play or record item, or a control item with *wait*, waited forever for an earlier background item that could not end any more: a recording without a duration or stop key, or a playback or recording that was paused without a duration or keys. That is now an error that says which item still runs
 - fixed: stop and pause/resume keys did nothing with Caps Lock or Shift, or when the setting had another case than the key (e.g. Q): keys are now case-insensitive and have the same synonyms as in a keyboard_response
+- fixed: a background item with a stop or pause/resume key took key presses away from a keyboard_response that ran at the same time (Linux, backends legacy and xpyriment), and the keyboard_response took the stop key: responses were missing, or the key did nothing. Background items now read only their own keys and leave all of them for the other items, as they did under Windows
+- fixed: Escape during a background item with keys was sometimes taken by its thread: after Q the experiment went on, until the control item. Only the experiment itself reads Escape now
 
 ## [1.0.0] - 2026-12-27
 

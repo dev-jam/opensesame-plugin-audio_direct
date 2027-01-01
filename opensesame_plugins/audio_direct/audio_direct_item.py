@@ -96,6 +96,7 @@ from libopensesame.exceptions import OSException
 from libopensesame.oslogging import oslogger
 from openexp.keyboard import Keyboard
 
+from .background_keyboard import background_keyboard
 from .background_timing import end_background_timing, start_background_timing
 from .win_keyboard import WinKeyboard
 
@@ -336,10 +337,15 @@ class AudioDirectStreamItem(AudioDirectItem):
         self._keylist = pause_resume_keys + stop_keys
         self._allowed_responses_pause_resume = self._add_synonyms(pause_resume_keys)
         self._allowed_responses_stop = self._add_synonyms(stop_keys)
-        # The keyboard can't be read in a thread under Windows
-        self._win_keyboard = None
-        if self.background and os.name == 'nt' and self._keylist:
-            self._win_keyboard = WinKeyboard(self.clock, self._keylist)
+        # What the thread reads its keys with
+        self._thread_keyboard = None
+        if self.background and self._keylist:
+            if os.name == 'nt':
+                # The keyboard can't be read in a thread under Windows
+                self._thread_keyboard = WinKeyboard(self.clock, self._keylist)
+            else:
+                self._thread_keyboard = background_keyboard(
+                    self.clock, self._allowed_responses_pause_resume + self._allowed_responses_stop, self.kb)
 
     def _reset_key_log(self):
         self._key_presses = ''
@@ -381,9 +387,7 @@ class AudioDirectStreamItem(AudioDirectItem):
             time.sleep(self.lock_poll_time / 1000)
 
     def _start_keys(self):
-        if self._win_keyboard is not None:
-            self._win_keyboard.flush()
-        elif self._keylist:
+        if self._keylist and not isinstance(self._thread_keyboard, WinKeyboard):
             self.kb.flush()
 
     # In the foreground the item keeps the stop and pause signals itself, in
@@ -421,6 +425,8 @@ class AudioDirectStreamItem(AudioDirectItem):
         # The thread needs the GIL to write or read in time and to take its
         # timestamps: see background_timing.py
         start_background_timing(self.experiment, f'audio_direct_{self.kind}')
+        if self._thread_keyboard is not None:
+            self._thread_keyboard.start()
         thread.start()
         # The next item starts only when the thread has written the first
         # period (play) or is about to read it (record): so the main thread
@@ -455,6 +461,8 @@ class AudioDirectStreamItem(AudioDirectItem):
             if self.experiment.running:
                 self._set('thread_error', e)
         finally:
+            if self._thread_keyboard is not None:
+                self._thread_keyboard.stop()
             # Also after an error before the start
             self._set_started()
             # Only here, at the very end: a next item starts its thread
@@ -497,9 +505,7 @@ class AudioDirectStreamItem(AudioDirectItem):
             if self._keylist:
                 # get_key() with a timeout busy-waits (legacy backend)
                 self._check_keys(timeout=0)
-            # The Windows key reader sleeps itself
-            if self._win_keyboard is None:
-                time.sleep(PAUSE_POLL_TIME)
+            time.sleep(PAUSE_POLL_TIME)
             if self.duration_check:
                 if self._check_duration():
                     break
@@ -532,8 +538,8 @@ class AudioDirectStreamItem(AudioDirectItem):
     def _check_keys(self, timeout=KEY_TIMEOUT):
         # Pass the key list on every call: the psycho backend adds 'escape'
         # to a stored key list each time get_key() is called
-        if self._win_keyboard is not None:
-            key1, time1 = self._win_keyboard.get_key()
+        if self._thread_keyboard is not None:
+            key1, time1 = self._thread_keyboard.get_key()
         else:
             # No flush() afterwards: it would discard a key pressed after
             # get_key() looked at the queue
