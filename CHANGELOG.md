@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - fixed: after an error about settings that the device doesn't support, the audio device stayed open
 - fixed: the init items could not be loaded, also not in dummy mode, when PortAudio could not start on the computer. SoundDevice is then not available
 - fixed: a recording with *Cache to RAM* was lost when the experiment was aborted (Escape) or an error stopped it during the recording. What was recorded until then is now saved, as without the cache
+- fixed: a pause gave an error with an ALSA device that can't pause. The queued periods (up to one buffer) are then played first, as with SoundDevice, and the sound or the recording goes on after the pause
 
 ## [1.0.0] - 2026-12-27
 

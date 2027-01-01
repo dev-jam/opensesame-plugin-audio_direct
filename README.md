@@ -55,6 +55,9 @@ The *Stop delay* of the record item keeps recording this many ms after the stop 
 **Stopping a playback** (a stop key, or a control item with *stop*): the periods that are still queued (up to one buffer) are played, so the sound ends without a click, up to one buffer after the stop (e.g. 93 ms with 4 periods of 1024 frames at 44.1 kHz); a smaller buffer ends it sooner. With PyAlsaAudio the keys are also checked while the last periods of a sound play.
 
 
+**Pausing a playback**: PyAlsaAudio stops the sound at once and goes on at the same place. With SoundDevice, and with an ALSA device that can't pause (a message in the debug window says so in verbose mode), the periods that are still queued (up to one buffer) are played first.
+
+
 ## Measured timing
 
 Measured with the sound detection of a BITSI 2018 buttonbox and, for the recordings, a cable from the line out to the line in: onboard sound card (Realtek), 16 bit, 4 periods of 1024 frames, backend legacy, 44.1 kHz on Linux and 48 kHz on Windows 11. Median and range in ms, of 60 sounds and 10 recordings. Another sound card gives other values.

@@ -297,6 +297,9 @@ class AudioDirectStreamItem(AudioDirectItem):
     lock_poll_time = 1
     # True while the playback or recording is paused
     paused = False
+    # False when the audio that was queued at the last pause was not kept,
+    # but played or dropped
+    queue_kept = False
 
     def _init_var(self):
         self.dummy_mode = self._get('dummy_mode')
@@ -509,8 +512,9 @@ class AudioDirectStreamItem(AudioDirectItem):
         """
         self._show_message(f'Paused audio {self._activity}')
         pause_start_time = self.clock.time()
+        self.queue_kept = False
         if self.module == PYALSAAUDIO:
-            stream.pause(True)
+            self._pause_alsa(stream)
         elif self.kind == 'play':
             self._write_silence(stream)
         self.paused = True
@@ -529,10 +533,26 @@ class AudioDirectStreamItem(AudioDirectItem):
                 self.dropped = True
             self._show_message(f'Stopped paused audio {self._activity}')
         else:
-            if self.module == PYALSAAUDIO:
+            if self.queue_kept:
                 stream.pause(False)
             self._show_message(f'Resumed audio {self._activity}')
         return self.clock.time() - pause_start_time
+
+    def _pause_alsa(self, stream):
+        """Pauses the stream, or stops it when the device can't pause (e.g.
+        some sound servers): the queued periods of a sound are then played
+        first. The next write or read starts it again.
+        """
+        import alsaaudio
+        try:
+            stream.pause(True)
+            self.queue_kept = True
+        except alsaaudio.ALSAAudioError as e:
+            self._show_message(f'The audio device can\'t pause ({e}): the stream is stopped instead')
+            if self.kind == 'play':
+                stream.drain()
+            else:
+                stream.drop()
 
     def _write_silence(self, stream):
         """Fills the buffer of a WASAPI exclusive stream with silence, which

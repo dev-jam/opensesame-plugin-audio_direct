@@ -177,7 +177,8 @@ class AudioDirectPlay(AudioDirectStreamItem):
             if self._paused():
                 pause_time = self._wait_while_paused(stream, drop_on_duration=True)
                 pause_duration += pause_time
-                sound_end += pause_time
+                if self.queue_kept:
+                    sound_end += pause_time
                 if self.dropped:
                     break
             else:
@@ -268,8 +269,9 @@ class AudioDirectPlay(AudioDirectStreamItem):
             if self._paused():
                 pause_time = self._wait_while_paused(stream, drop_on_duration=True)
                 pause_duration += pause_time
-                # ALSA keeps the queued audio during a pause, PortAudio plays it
-                if self.module == PYALSAAUDIO:
+                # ALSA keeps the queued audio during a pause (when the device
+                # can pause), PortAudio plays it
+                if self.queue_kept:
                     sound_end += pause_time
             # Don't write a period that would end after the duration (pauses
             # included): the playback ends at most one period early
