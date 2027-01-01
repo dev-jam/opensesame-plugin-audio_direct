@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
 ## [1.1.1] - 2027-01-02
 
 - fixed: the message that the module, host API or device of an init item isn't available on this computer (1.1.0) was usually not shown: OpenSesame loads the items in the background after opening an experiment, and drops their messages. It now comes when you open the item
