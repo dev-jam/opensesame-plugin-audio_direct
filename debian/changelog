@@ -1,3 +1,9 @@
+opensesame-plugin-audio-direct (1.1.0-1) trixie; urgency=medium
+
+  * New upstream release.
+
+ -- Bob Rosbag <debian@bobrosbag.nl>  Fri, 01 Jan 2027 23:47:28 +0100
+
 opensesame-plugin-audio-direct (1.0.0-1) trixie; urgency=medium
 
   * Initial release.
