@@ -92,6 +92,7 @@ import threading
 import time
 
 from libopensesame.item import Item
+from libopensesame.item_stack import item_stack_singleton
 from libopensesame.exceptions import OSException
 from libopensesame.oslogging import oslogger
 from openexp.keyboard import Keyboard
@@ -150,6 +151,16 @@ class AudioDirectItem(Item):
     def _check_start(self):
         if not self._get('start', False):
             raise OSException(f'No `audio_direct_{self.kind}` item runs in the background')
+
+    def _current_prepare_round(self):
+        """The items in whose prepare phase this prepare happens, with their
+        count, which each prepare raises: two prepares of this item that
+        share one came before either of them ran.
+        """
+        return frozenset((name, self.experiment.items[name].count)
+                         for name, phase in item_stack_singleton[:]
+                         if phase == 'prepare' and name != self.name
+                         and name in self.experiment.items)
 
     def _show_message(self, message):
         oslogger.debug(message)

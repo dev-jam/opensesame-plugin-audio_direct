@@ -27,7 +27,6 @@ import time
 import wave
 
 from libopensesame.exceptions import OSException
-from libopensesame.item_stack import item_stack_singleton
 from libopensesame.oslogging import oslogger
 
 from ..audio_direct_item import AudioDirectStreamItem, PYALSAAUDIO, SOUNDDEVICE, TIMESTAMP
@@ -137,16 +136,6 @@ class AudioDirectRecord(AudioDirectStreamItem):
                 pass
         except OSError as e:
             raise OSException(f"Could not create wave file\n\nMessage: {e}")
-
-    def _current_prepare_round(self):
-        """The items in whose prepare phase this prepare happens, with their
-        count, which each prepare raises: two prepares of this item that
-        share one came before either of them ran.
-        """
-        return frozenset((name, self.experiment.items[name].count)
-                         for name, phase in item_stack_singleton[:]
-                         if phase == 'prepare' and name != self.name
-                         and name in self.experiment.items)
 
     def _raise_used_twice(self):
         raise OSException(
