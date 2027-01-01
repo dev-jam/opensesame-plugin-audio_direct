@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ## [Unreleased]
 
 - fixed: a play or record item, or a control item with *wait*, waited forever for an earlier background item that could not end any more: a recording without a duration or stop key, or a playback or recording that was paused without a duration or keys. That is now an error that says which item still runs
+- fixed: stop and pause/resume keys did nothing with Caps Lock or Shift, or when the setting had another case than the key (e.g. Q): keys are now case-insensitive and have the same synonyms as in a keyboard_response
 
 ## [1.0.0] - 2026-12-27
 

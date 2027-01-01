@@ -331,9 +331,11 @@ class AudioDirectStreamItem(AudioDirectItem):
             self._reset_key_log()
 
         self.kb = Keyboard(self.experiment, timeout=KEY_TIMEOUT)
-        self._allowed_responses_pause_resume = self._parse_keys(self.pause_resume, 'Pause/resume')
-        self._allowed_responses_stop = self._parse_keys(self.stop, 'Stop')
-        self._keylist = self._allowed_responses_pause_resume + self._allowed_responses_stop
+        pause_resume_keys = self._parse_keys(self.pause_resume, 'Pause/resume')
+        stop_keys = self._parse_keys(self.stop, 'Stop')
+        self._keylist = pause_resume_keys + stop_keys
+        self._allowed_responses_pause_resume = self._add_synonyms(pause_resume_keys)
+        self._allowed_responses_stop = self._add_synonyms(stop_keys)
         # The keyboard can't be read in a thread under Windows
         self._win_keyboard = None
         if self.background and os.name == 'nt' and self._keylist:
@@ -353,6 +355,12 @@ class AudioDirectStreamItem(AudioDirectItem):
             raise OSException(f'{label} keys should be a semicolon-separated list of keys, e.g. a;b;c')
         self._show_message(f"allowed {label.lower()} keys set to {allowed}")
         return allowed
+
+    def _add_synonyms(self, keys):
+        """Returns the keys with their synonyms (e.g. 'A' for 'a'), which
+        get_key() also accepts and returns.
+        """
+        return keys + [synonym for key in keys for synonym in self.kb.synonyms(key) if synonym is not None]
 
     def _check_ram_cache(self, label):
         self.ram_cache = self.var.ram_cache
