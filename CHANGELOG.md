@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - fixed: under Windows, a background item missed a stop or pause/resume key that was pressed and released between two checks (once per period)
 - fixed: opening an init item on another computer replaced its module, host API and device by those of that computer. The item now keeps them: what isn't available there is added to the list, with a message, until you choose another one
 - fixed: an init item could not be opened when *Dummy Mode* or another setting came from a variable (e.g. {dummy}), and *WASAPI exclusive mode* lost its variable at the next edit
+- fixed: a recording in WASAPI exclusive mode waited forever, also for its duration and a stop, when the sound device gave no audio. After 5 s it now ends with an error
 
 ## [1.0.0] - 2026-12-27
 

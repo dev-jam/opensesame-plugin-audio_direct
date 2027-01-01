@@ -34,6 +34,8 @@ from ..qt_mode_icon import QtModeIcon
 
 # Seconds between two looks for a packet of a WASAPI exclusive stream
 PACKET_POLL_TIME = .001
+# Seconds without a packet after which the recording ends with an error
+PACKET_TIMEOUT = 5
 
 
 class AudioDirectRecord(AudioDirectStreamItem):
@@ -340,6 +342,7 @@ class AudioDirectRecord(AudioDirectStreamItem):
         A full buffer is counted as an overrun: this read came too late, and
         the sound card had no room for what came in after that.
         """
+        end = time.perf_counter() + PACKET_TIMEOUT
         while True:
             frames = stream.read_available
             if frames:
@@ -347,6 +350,8 @@ class AudioDirectRecord(AudioDirectStreamItem):
                 if isinstance(buffer_size, int) and frames >= buffer_size:
                     self.overruns += 1
                 return bytes(stream.read(frames)[0])
+            if time.perf_counter() > end:
+                raise OSException(f'The sound device gave no audio for {PACKET_TIMEOUT} s')
             time.sleep(PACKET_POLL_TIME)
 
 
