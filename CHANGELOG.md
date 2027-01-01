@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - fixed: Escape during a background item with keys was sometimes taken by its thread: after Q the experiment went on, until the control item. Only the experiment itself reads Escape now
 - fixed: with SoundDevice the init items listed the input and the output devices together, so the first choice of a new play init item could be a microphone (and a device name that exists for both could be the wrong one). They now list only the devices that can play or record
 - fixed: a play item that is used twice in one sequence (a linked copy) was stopped at once the second time when the first was ended with the stop key, and with *Preload* off the second one failed on a closed file
+- fixed: with *Do not overwrite existing files* off, a record item emptied the existing recording in its prepare phase, also when the item was then skipped (run if) or the experiment stopped before it. It now does that right before the recording
 
 ## [1.0.0] - 2026-12-27
 
