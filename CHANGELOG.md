@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - fixed: a recording with *Cache to RAM* was lost when the experiment was aborted (Escape) or an error stopped it during the recording. What was recorded until then is now saved, as without the cache
 - fixed: a pause gave an error with an ALSA device that can't pause. The queued periods (up to one buffer) are then played first, as with SoundDevice, and the sound or the recording goes on after the pause
 - fixed: with a duration longer than the sound, the stop key of a foreground play item did nothing after the end of the sound: it now ends the wait
+- fixed: under Windows, a background item missed a stop or pause/resume key that was pressed and released between two checks (once per period)
 
 ## [1.0.0] - 2026-12-27
 
