@@ -327,7 +327,6 @@ class AudioDirectStreamItem(AudioDirectItem):
             for action in ACTIONS:
                 if not self._get(action, False):
                     self._set(action, False)
-        self._flags = {'continue': 1, 'execute_pause': 0}
         if not self._get('thread_running', 0):
             self._reset_key_log()
 
@@ -387,6 +386,8 @@ class AudioDirectStreamItem(AudioDirectItem):
             time.sleep(self.lock_poll_time / 1000)
 
     def _start_keys(self):
+        # Here, not in the prepare phase: a linked copy runs twice after it
+        self._flags = {'continue': 1, 'execute_pause': 0}
         if self._keylist and not isinstance(self._thread_keyboard, WinKeyboard):
             self.kb.flush()
 

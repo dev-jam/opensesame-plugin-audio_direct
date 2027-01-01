@@ -65,14 +65,17 @@ class AudioDirectPlay(AudioDirectStreamItem):
                 self.wav_file.close()
             self._show_message('Dummy mode enabled, prepare phase')
 
-    def _load_file(self):
+    def _open_file(self):
         try:
-            self._show_message('\n')
-            self._show_message(f"Loading sound file: {self.filename} ...")
-            self.wav_file = wave.open(self.filename, 'rb')
-            self._show_message('Successfully loaded sound file...')
+            return wave.open(self.filename, 'rb')
         except Exception as e:
             raise OSException(f"Could not load audio file\n\nMessage: {e}")
+
+    def _load_file(self):
+        self._show_message('\n')
+        self._show_message(f"Loading sound file: {self.filename} ...")
+        self.wav_file = self._open_file()
+        self._show_message('Successfully loaded sound file...')
 
         error_msg_list = []
 
@@ -137,6 +140,9 @@ class AudioDirectPlay(AudioDirectStreamItem):
             self._start_keys()
             self._show_message('Initializing audio playback')
             if self.ram_cache == 'no':
+                if self.wav_file.getfp() is None:
+                    # Closed by the previous run of this item (a linked copy)
+                    self.wav_file = self._open_file()
                 args = (self.device, self.wav_file, self.period_size)
             else:
                 args = (self.device, self.wav_file, self.data_size, self.wav_file_data)
