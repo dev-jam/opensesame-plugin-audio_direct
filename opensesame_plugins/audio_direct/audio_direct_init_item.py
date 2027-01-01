@@ -162,6 +162,10 @@ class AudioDirectInitItem(AudioDirectItem):
     def prepare(self):
         super().prepare()
         self._check_other_init()
+        # It uses the device that is closed here
+        if self._stop_thread():
+            oslogger.warning(f'`{self.name}` opens the audio device again, so it stopped '
+                             f'`{self._get("thread_item").name}`, which still ran in the background')
         self._reset_device()
         self._init_var()
 
@@ -575,11 +579,12 @@ class AudioDirectInitItem(AudioDirectItem):
     def _stop_thread(self):
         # A background playback or recording that is still running (e.g. after
         # an error or a user abort) uses the device: stop it before closing
-        # the device
+        # the device. Returns True when it was running.
         thread = self._get('thread', None)
         if thread is None:
-            return
-        if thread.is_alive():
+            return False
+        running = thread.is_alive()
+        if running:
             self._show_message(f'Stopping background audio {self._activity}')
             self._set('continue', 0)
             self._set('execute_pause', 0)
@@ -591,6 +596,8 @@ class AudioDirectInitItem(AudioDirectItem):
         error = self._get('thread_error', None)
         if error is not None:
             oslogger.warning(f'background audio {self._activity} failed: {error}')
+            self._set('thread_error', None)
+        return running
 
     def _init_var(self):
         self.dummy_mode = self.var.dummy_mode
