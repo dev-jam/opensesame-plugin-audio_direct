@@ -150,8 +150,10 @@ class AudioDirectInitItem(AudioDirectItem):
                 self._show_message('ASIO is not available: SoundDevice was imported before the plug-in, '
                                    'or it uses a PortAudio library without ASIO')
             host_apis = [host_api['name'] for host_api in sounddevice.query_hostapis()]
+            # PortAudio lists the devices for playing and recording together
+            channels = 'max_output_channels' if self.kind == 'play' else 'max_input_channels'
             return [(card['index'], card['name'], host_apis[card['hostapi']])
-                    for card in sounddevice.query_devices()]
+                    for card in sounddevice.query_devices() if card[channels] > 0]
         except (ImportError, OSError) as e:
             # sounddevice raises an OSError when the PortAudio library is missing
             self._show_message(f'Could not import sounddevice: {e}')
