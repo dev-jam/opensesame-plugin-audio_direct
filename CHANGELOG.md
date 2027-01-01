@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - fixed: a "plughw:" device gave an error when the sound card didn't support the sample rate or the number of channels, while ALSA converts these (as the README says). The period size is then compared by its duration
 - fixed: after an error about settings that the device doesn't support, the audio device stayed open
 - fixed: the init items could not be loaded, also not in dummy mode, when PortAudio could not start on the computer. SoundDevice is then not available
+- fixed: a recording with *Cache to RAM* was lost when the experiment was aborted (Escape) or an error stopped it during the recording. What was recorded until then is now saved, as without the cache
 
 ## [1.0.0] - 2026-12-27
 

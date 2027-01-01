@@ -174,10 +174,30 @@ class AudioDirectRecord(AudioDirectStreamItem):
             self._show_message('Dummy mode enabled, NOT recording audio')
 
     def _record(self, stream, wav_file, chunk, delay_stop):
+        # With Cache to RAM: the data that isn't in the file yet
+        frames = []
+        try:
+            self._record_data(stream, wav_file, chunk, delay_stop, frames)
+        except BaseException:
+            # An abort (Escape) or an error: keep what has been recorded
+            try:
+                self._write_cache(wav_file, frames)
+                wav_file.close()
+            except Exception as e:
+                # E.g. a full disk: this should not hide the first error
+                oslogger.warning(f'could not save the recording: {e}')
+            raise
+
+    def _write_cache(self, wav_file, frames):
+        if frames:
+            self._show_message('Writing data to wav file')
+            wav_file.writeframes(b''.join(frames))
+            frames.clear()
+
+    def _record_data(self, stream, wav_file, chunk, delay_stop, frames):
         self.overruns = 0
         self.duration_exceeded = False
 
-        frames = []
         self._show_message('Starting audio recording')
         self._empty_input_buffer(stream)
         # Right before the first read, which starts the ALSA stream
@@ -227,9 +247,7 @@ class AudioDirectRecord(AudioDirectStreamItem):
         time_elapsed_processing = int(round(self.clock.time() - self.start_time))
         self._show_message(f"Elapsed time: {time_elapsed_processing} ms")
 
-        if self.ram_cache == 'yes':
-            self._show_message('Writing data to wav file')
-            wav_file.writeframes(b''.join(frames))
+        self._write_cache(wav_file, frames)
         wav_file_nframes = wav_file.getnframes()
         self.wav_duration = round(float(wav_file_nframes) / float(wav_file.getframerate()) * 1000, 1)
 
