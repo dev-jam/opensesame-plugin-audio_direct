@@ -27,7 +27,6 @@ import time
 import wave
 
 from libopensesame.exceptions import OSException
-from libopensesame.item_stack import item_stack_singleton
 from libopensesame.oslogging import oslogger
 
 from ..audio_direct_item import AudioDirectStreamItem, PYALSAAUDIO, SOUNDDEVICE, TIMESTAMP
@@ -35,6 +34,8 @@ from ..qt_mode_icon import QtModeIcon
 
 # Seconds between two looks for a packet of a WASAPI exclusive stream
 PACKET_POLL_TIME = .001
+# Seconds without a packet after which the recording ends with an error
+PACKET_TIMEOUT = 5
 
 
 class AudioDirectRecord(AudioDirectStreamItem):
@@ -97,17 +98,10 @@ class AudioDirectRecord(AudioDirectStreamItem):
             raise OSException(f'Stop delay should be 0 or a positive integer (ms), not {self.delay_stop}')
 
         if self.dummy_mode == 'no':
-            try:
-                self._show_message('\n')
-                self._show_message(f"Creating wave file: {self.filename} ...")
-                self.wav_file = wave.open(self.filename, 'wb')
-                self._show_message('Successfully created wave file...')
-            except Exception as e:
-                raise OSException(f"Could not create wave file\n\nMessage: {e}")
-
-            self.wav_file.setsampwidth(self.samplewidth)
-            self.wav_file.setframerate(self.samplerate)
-            self.wav_file.setnchannels(self.channels)
+            self._show_message('\n')
+            self._show_message(f"Creating wave file: {self.filename} ...")
+            self._check_wave_file()
+            self._show_message('Successfully created wave file...')
 
             self._show_message(f"Period size: {self.period_size} frames")
             self._show_message(f"Period size: {self.data_size} bytes")
@@ -120,15 +114,30 @@ class AudioDirectRecord(AudioDirectStreamItem):
         self._prepared = True
         self._prepare_round = self._current_prepare_round()
 
-    def _current_prepare_round(self):
-        """The items in whose prepare phase this prepare happens, with their
-        count, which each prepare raises: two prepares of this item that
-        share one came before either of them ran.
+    def _create_wave_file(self):
+        """Opens the wave file; this empties an existing file."""
+        try:
+            wav_file = wave.open(self.filename, 'wb')
+        except Exception as e:
+            raise OSException(f"Could not create wave file\n\nMessage: {e}")
+        wav_file.setsampwidth(self.samplewidth)
+        wav_file.setframerate(self.samplerate)
+        wav_file.setnchannels(self.channels)
+        return wav_file
+
+    def _check_wave_file(self):
+        """Checks in the prepare phase that the file can be written. A new
+        file is made, so that its name is taken; an existing one keeps its
+        recording until this item runs, which may not happen (run if).
         """
-        return frozenset((name, self.experiment.items[name].count)
-                         for name, phase in item_stack_singleton[:]
-                         if phase == 'prepare' and name != self.name
-                         and name in self.experiment.items)
+        if not os.path.exists(self.filename):
+            self._create_wave_file().close()
+            return
+        try:
+            with open(self.filename, 'ab'):
+                pass
+        except OSError as e:
+            raise OSException(f"Could not create wave file\n\nMessage: {e}")
 
     def _raise_used_twice(self):
         raise OSException(
@@ -151,10 +160,11 @@ class AudioDirectRecord(AudioDirectStreamItem):
 
         if self.dummy_mode == 'no':
             self._wait_until_unlocked()
+            wav_file = self._create_wave_file()
             self._reset_key_log()
             self._start_keys()
             self._show_message('Initializing audio recording')
-            args = (self.device, self.wav_file, self.period_size, self.delay_stop)
+            args = (self.device, wav_file, self.period_size, self.delay_stop)
             if self.background:
                 self._start_thread('_record', args)
             else:
@@ -166,10 +176,30 @@ class AudioDirectRecord(AudioDirectStreamItem):
             self._show_message('Dummy mode enabled, NOT recording audio')
 
     def _record(self, stream, wav_file, chunk, delay_stop):
+        # With Cache to RAM: the data that isn't in the file yet
+        frames = []
+        try:
+            self._record_data(stream, wav_file, chunk, delay_stop, frames)
+        except BaseException:
+            # An abort (Escape) or an error: keep what has been recorded
+            try:
+                self._write_cache(wav_file, frames)
+                wav_file.close()
+            except Exception as e:
+                # E.g. a full disk: this should not hide the first error
+                oslogger.warning(f'could not save the recording: {e}')
+            raise
+
+    def _write_cache(self, wav_file, frames):
+        if frames:
+            self._show_message('Writing data to wav file')
+            wav_file.writeframes(b''.join(frames))
+            frames.clear()
+
+    def _record_data(self, stream, wav_file, chunk, delay_stop, frames):
         self.overruns = 0
         self.duration_exceeded = False
 
-        frames = []
         self._show_message('Starting audio recording')
         self._empty_input_buffer(stream)
         # Right before the first read, which starts the ALSA stream
@@ -219,9 +249,7 @@ class AudioDirectRecord(AudioDirectStreamItem):
         time_elapsed_processing = int(round(self.clock.time() - self.start_time))
         self._show_message(f"Elapsed time: {time_elapsed_processing} ms")
 
-        if self.ram_cache == 'yes':
-            self._show_message('Writing data to wav file')
-            wav_file.writeframes(b''.join(frames))
+        self._write_cache(wav_file, frames)
         wav_file_nframes = wav_file.getnframes()
         self.wav_duration = round(float(wav_file_nframes) / float(wav_file.getframerate()) * 1000, 1)
 
@@ -314,6 +342,7 @@ class AudioDirectRecord(AudioDirectStreamItem):
         A full buffer is counted as an overrun: this read came too late, and
         the sound card had no room for what came in after that.
         """
+        end = time.perf_counter() + PACKET_TIMEOUT
         while True:
             frames = stream.read_available
             if frames:
@@ -321,6 +350,8 @@ class AudioDirectRecord(AudioDirectStreamItem):
                 if isinstance(buffer_size, int) and frames >= buffer_size:
                     self.overruns += 1
                 return bytes(stream.read(frames)[0])
+            if time.perf_counter() > end:
+                raise OSException(f'The sound device gave no audio for {PACKET_TIMEOUT} s')
             time.sleep(PACKET_POLL_TIME)
 
 

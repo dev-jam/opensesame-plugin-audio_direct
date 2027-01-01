@@ -31,15 +31,15 @@ __author__ = "Bob Rosbag"
 __license__ = "GPL-3.0-or-later"
 
 import ctypes
-import time
 
 from libopensesame.exceptions import OSException
 
-# Seconds to sleep when no key was pressed, like the 1 ms timeout of the
-# keyboard of the other platforms
-POLL_TIME = 0.001
 # High bit of GetAsyncKeyState(): the key is down
 KEY_DOWN = 0x8000
+# Low bit: the key went down since the previous call, also when it is up
+# again. Another program that calls it can take this away, so it only adds
+# to the high bit.
+WAS_PRESSED = 0x0001
 
 # OpenSesame key names to Windows virtual-key codes
 VIRTUAL_KEYS = {
@@ -68,12 +68,19 @@ class WinKeyboard:
         self._user32 = ctypes.windll.user32
         self._down = {}
 
-    def _is_down(self, key):
-        return bool(self._user32.GetAsyncKeyState(VIRTUAL_KEYS[key.lower()]) & KEY_DOWN)
+    def _state(self, key):
+        """Returns whether the key is down, and whether it was pressed since
+        the previous call.
+        """
+        state = self._user32.GetAsyncKeyState(VIRTUAL_KEYS[key.lower()])
+        return bool(state & KEY_DOWN), bool(state & WAS_PRESSED)
 
-    def flush(self):
+    def start(self):
         """Keys that are down now are not reported until they go up again."""
-        self._down = {key: self._is_down(key) for key in self.keylist}
+        self._down = {key: self._state(key)[0] for key in self.keylist}
+
+    def stop(self):
+        pass
 
     def get_key(self):
         """Returns (key, time) of the first key that went down since the
@@ -81,10 +88,9 @@ class WinKeyboard:
         """
         pressed = None
         for key in self.keylist:
-            down = self._is_down(key)
-            if down and not self._down.get(key, False) and pressed is None:
+            down, was_pressed = self._state(key)
+            # A key that was down may have been pressed by its auto-repeat
+            if (down or was_pressed) and not self._down.get(key, False) and pressed is None:
                 pressed = key
             self._down[key] = down
-        if pressed is None:
-            time.sleep(POLL_TIME)
         return pressed, self.clock.time()

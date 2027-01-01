@@ -40,9 +40,11 @@ Inline scripts may use these attributes: keep their names and types.
   frames of silence that the play items write after a sound and at a
   pause, WASAPI exclusive mode only, else 0); read_packets (record: True in
   WASAPI exclusive mode, else False: read packets instead of periods);
-  packet_buffer_size (buffer_size_actual below).
-- Set by a background item: thread, thread_error (exception of the thread,
-  or None), continue and execute_pause (0/1), pause_resume_key (the
+  packet_buffer_size (buffer_size_actual below); init_item (name and
+  prepare round of the init item that was prepared last).
+- Set by a background item: thread, thread_item (the item, as it was when
+  the thread started), thread_error (exception of the thread, or None),
+  continue and execute_pause (0/1), pause_resume_key (the
   pause/resume keys as entered); the record item also sets infinite (1 when
   it records without end: infinite duration and no stop key, else 0).
 - start, stop, wait, pause and resume: True when a background item (start)
@@ -63,7 +65,8 @@ Variables for the log file (experiment.var), also for inline scripts:
   also soundcard (e.g. 'MOTU M2' or 'Realtek ALC1220'; 'unknown' when it
   can't be found, 'dummy mode' in dummy mode), period_size_actual and
   buffer_size_actual (frames that the sound card or WASAPI uses; 'unknown'
-  when the system doesn't report it, 'dummy mode' in dummy mode); for
+  when the system doesn't report it, 'dummy mode' in dummy mode) and
+  bitdepth_actual (the same for the bit depth); for
   SoundDevice also portaudio_latency (ms, as PortAudio reports
   it) and host_api (of the opened device, e.g. 'Windows WASAPI'); 'dummy
   mode' in dummy mode; for SoundDevice also wasapi_exclusive ('yes' when
@@ -91,10 +94,12 @@ import threading
 import time
 
 from libopensesame.item import Item
+from libopensesame.item_stack import item_stack_singleton
 from libopensesame.exceptions import OSException
 from libopensesame.oslogging import oslogger
 from openexp.keyboard import Keyboard
 
+from .background_keyboard import background_keyboard
 from .background_timing import end_background_timing, start_background_timing
 from .win_keyboard import WinKeyboard
 
@@ -109,6 +114,9 @@ WASAPI = 'Windows WASAPI'
 TIMESTAMP = 0
 # Seconds between two checks of a paused playback or recording
 PAUSE_POLL_TIME = 0.001
+# Seconds between two checks whether the thread that an item waits for can
+# still end
+WAIT_CHECK_TIME = 0.1
 # ms that a key check waits for a key during playback or recording
 KEY_TIMEOUT = 1
 # Seconds before the end of a wait in a thread from which it busy-waits: time.sleep() can end later than asked (Linux: about 0.1 ms;
@@ -146,10 +154,39 @@ class AudioDirectItem(Item):
         if not self._get('start', False):
             raise OSException(f'No `audio_direct_{self.kind}` item runs in the background')
 
+    def _current_prepare_round(self):
+        """The items in whose prepare phase this prepare happens, with their
+        count, which each prepare raises: two prepares of this item that
+        share one came before either of them ran.
+        """
+        return frozenset((name, self.experiment.items[name].count)
+                         for name, phase in item_stack_singleton[:]
+                         if phase == 'prepare' and name != self.name
+                         and name in self.experiment.items)
+
     def _show_message(self, message):
         oslogger.debug(message)
         if self.verbose == 'yes':
             print(message)
+
+    def _check_thread_ends(self, hint):
+        """Raises when the thread that the main thread waits for can't end:
+        during the wait, only its duration or its keys can end or resume it.
+        """
+        running = self._get('thread_item', None)
+        if running is None or self._get('continue') != 1:
+            return
+        if self.kind == 'record' and not running.duration_check and not running._allowed_responses_stop:
+            reason = 'its duration is infinite and it has no stop key'
+        elif running.paused and self._get('execute_pause') == 1 and \
+                not running.duration_check and not running._keylist:
+            # Both: the thread sees a resume signal a moment later, and a
+            # pause signal during the last periods of a sound not at all
+            reason = 'it is paused, and it has no duration, stop key or pause/resume key'
+        else:
+            return
+        raise OSException(f'`{self.name}` would wait forever for `{running.name}`, which still runs '
+                          f'in the background: {reason}. {hint}')
 
     def _join_thread(self):
         self._get('thread').join()
@@ -228,6 +265,12 @@ class AudioDirectControlItem(AudioDirectItem):
         if self.action == 'stop':
             self._show_message('Sending stop signal')
             self._set('continue', 0)
+        else:
+            thread = self._get('thread')
+            while thread.is_alive():
+                self._check_thread_ends(
+                    f'Before it, resume or stop the {self._activity} with an `audio_direct_{self.kind}_control` item')
+                thread.join(WAIT_CHECK_TIME)
         self._join_thread()
 
     def _check_wait_ends(self):
@@ -253,6 +296,11 @@ class AudioDirectStreamItem(AudioDirectItem):
     background = False
     # ms between two checks whether another playback or recording has ended
     lock_poll_time = 1
+    # True while the playback or recording is paused
+    paused = False
+    # False when the audio that was queued at the last pause was not kept,
+    # but played or dropped
+    queue_kept = False
 
     def _init_var(self):
         self.dummy_mode = self._get('dummy_mode')
@@ -295,18 +343,24 @@ class AudioDirectStreamItem(AudioDirectItem):
             for action in ACTIONS:
                 if not self._get(action, False):
                     self._set(action, False)
-        self._flags = {'continue': 1, 'execute_pause': 0}
         if not self._get('thread_running', 0):
             self._reset_key_log()
 
         self.kb = Keyboard(self.experiment, timeout=KEY_TIMEOUT)
-        self._allowed_responses_pause_resume = self._parse_keys(self.pause_resume, 'Pause/resume')
-        self._allowed_responses_stop = self._parse_keys(self.stop, 'Stop')
-        self._keylist = self._allowed_responses_pause_resume + self._allowed_responses_stop
-        # The keyboard can't be read in a thread under Windows
-        self._win_keyboard = None
-        if self.background and os.name == 'nt' and self._keylist:
-            self._win_keyboard = WinKeyboard(self.clock, self._keylist)
+        pause_resume_keys = self._parse_keys(self.pause_resume, 'Pause/resume')
+        stop_keys = self._parse_keys(self.stop, 'Stop')
+        self._keylist = pause_resume_keys + stop_keys
+        self._allowed_responses_pause_resume = self._add_synonyms(pause_resume_keys)
+        self._allowed_responses_stop = self._add_synonyms(stop_keys)
+        # What the thread reads its keys with
+        self._thread_keyboard = None
+        if self.background and self._keylist:
+            if os.name == 'nt':
+                # The keyboard can't be read in a thread under Windows
+                self._thread_keyboard = WinKeyboard(self.clock, self._keylist)
+            else:
+                self._thread_keyboard = background_keyboard(
+                    self.clock, self._allowed_responses_pause_resume + self._allowed_responses_stop, self.kb)
 
     def _reset_key_log(self):
         self._key_presses = ''
@@ -323,6 +377,12 @@ class AudioDirectStreamItem(AudioDirectItem):
         self._show_message(f"allowed {label.lower()} keys set to {allowed}")
         return allowed
 
+    def _add_synonyms(self, keys):
+        """Returns the keys with their synonyms (e.g. 'A' for 'a'), which
+        get_key() also accepts and returns.
+        """
+        return keys + [synonym for key in keys for synonym in self.kb.synonyms(key) if synonym is not None]
+
     def _check_ram_cache(self, label):
         self.ram_cache = self.var.ram_cache
         if self.ram_cache not in ('yes', 'no'):
@@ -337,12 +397,14 @@ class AudioDirectStreamItem(AudioDirectItem):
         # Not clock.sleep(): the legacy backend's pygame.time.delay() holds
         # up the thread that is playing or recording
         while self._get('locked'):
+            self._check_thread_ends(
+                f'Before it, stop the {self._activity} with an `audio_direct_{self.kind}_control` item')
             time.sleep(self.lock_poll_time / 1000)
 
     def _start_keys(self):
-        if self._win_keyboard is not None:
-            self._win_keyboard.flush()
-        elif self._keylist:
+        # Here, not in the prepare phase: a linked copy runs twice after it
+        self._flags = {'continue': 1, 'execute_pause': 0}
+        if self._keylist and not isinstance(self._thread_keyboard, WinKeyboard):
             self.kb.flush()
 
     # In the foreground the item keeps the stop and pause signals itself, in
@@ -368,8 +430,10 @@ class AudioDirectStreamItem(AudioDirectItem):
         self._started = threading.Event()
         # On a copy: this item can be prepared for its next run while the
         # thread runs (see _init_keys())
-        thread = threading.Thread(target=copy.copy(self)._run_thread, args=(target,) + args)
+        thread_item = copy.copy(self)
+        thread = threading.Thread(target=thread_item._run_thread, args=(target,) + args)
         self._set('thread', thread)
+        self._set('thread_item', thread_item)
         self._set('locked', 1)
         self._set('thread_error', None)
         self._set('continue', 1)
@@ -378,6 +442,8 @@ class AudioDirectStreamItem(AudioDirectItem):
         # The thread needs the GIL to write or read in time and to take its
         # timestamps: see background_timing.py
         start_background_timing(self.experiment, f'audio_direct_{self.kind}')
+        if self._thread_keyboard is not None:
+            self._thread_keyboard.start()
         thread.start()
         # The next item starts only when the thread has written the first
         # period (play) or is about to read it (record): so the main thread
@@ -412,6 +478,8 @@ class AudioDirectStreamItem(AudioDirectItem):
             if self.experiment.running:
                 self._set('thread_error', e)
         finally:
+            if self._thread_keyboard is not None:
+                self._thread_keyboard.stop()
             # Also after an error before the start
             self._set_started()
             # Only here, at the very end: a next item starts its thread
@@ -445,30 +513,47 @@ class AudioDirectStreamItem(AudioDirectItem):
         """
         self._show_message(f'Paused audio {self._activity}')
         pause_start_time = self.clock.time()
+        self.queue_kept = False
         if self.module == PYALSAAUDIO:
-            stream.pause(True)
+            self._pause_alsa(stream)
         elif self.kind == 'play':
             self._write_silence(stream)
+        self.paused = True
         while self._paused():
             if self._keylist:
                 # get_key() with a timeout busy-waits (legacy backend)
                 self._check_keys(timeout=0)
-            # The Windows key reader sleeps itself
-            if self._win_keyboard is None:
-                time.sleep(PAUSE_POLL_TIME)
+            time.sleep(PAUSE_POLL_TIME)
             if self.duration_check:
                 if self._check_duration():
                     break
+        self.paused = False
         if drop_on_duration and self.duration_exceeded:
             if self.module == PYALSAAUDIO:
                 stream.drop()
                 self.dropped = True
             self._show_message(f'Stopped paused audio {self._activity}')
         else:
-            if self.module == PYALSAAUDIO:
+            if self.queue_kept:
                 stream.pause(False)
             self._show_message(f'Resumed audio {self._activity}')
         return self.clock.time() - pause_start_time
+
+    def _pause_alsa(self, stream):
+        """Pauses the stream, or stops it when the device can't pause (e.g.
+        some sound servers): the queued periods of a sound are then played
+        first. The next write or read starts it again.
+        """
+        import alsaaudio
+        try:
+            stream.pause(True)
+            self.queue_kept = True
+        except alsaaudio.ALSAAudioError as e:
+            self._show_message(f'The audio device can\'t pause ({e}): the stream is stopped instead')
+            if self.kind == 'play':
+                stream.drain()
+            else:
+                stream.drop()
 
     def _write_silence(self, stream):
         """Fills the buffer of a WASAPI exclusive stream with silence, which
@@ -487,8 +572,8 @@ class AudioDirectStreamItem(AudioDirectItem):
     def _check_keys(self, timeout=KEY_TIMEOUT):
         # Pass the key list on every call: the psycho backend adds 'escape'
         # to a stored key list each time get_key() is called
-        if self._win_keyboard is not None:
-            key1, time1 = self._win_keyboard.get_key()
+        if self._thread_keyboard is not None:
+            key1, time1 = self._thread_keyboard.get_key()
         else:
             # No flush() afterwards: it would discard a key pressed after
             # get_key() looked at the queue

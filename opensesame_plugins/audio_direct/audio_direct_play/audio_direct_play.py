@@ -65,14 +65,17 @@ class AudioDirectPlay(AudioDirectStreamItem):
                 self.wav_file.close()
             self._show_message('Dummy mode enabled, prepare phase')
 
-    def _load_file(self):
+    def _open_file(self):
         try:
-            self._show_message('\n')
-            self._show_message(f"Loading sound file: {self.filename} ...")
-            self.wav_file = wave.open(self.filename, 'rb')
-            self._show_message('Successfully loaded sound file...')
+            return wave.open(self.filename, 'rb')
         except Exception as e:
             raise OSException(f"Could not load audio file\n\nMessage: {e}")
+
+    def _load_file(self):
+        self._show_message('\n')
+        self._show_message(f"Loading sound file: {self.filename} ...")
+        self.wav_file = self._open_file()
+        self._show_message('Successfully loaded sound file...')
 
         error_msg_list = []
 
@@ -137,6 +140,9 @@ class AudioDirectPlay(AudioDirectStreamItem):
             self._start_keys()
             self._show_message('Initializing audio playback')
             if self.ram_cache == 'no':
+                if self.wav_file.getfp() is None:
+                    # Closed by the previous run of this item (a linked copy)
+                    self.wav_file = self._open_file()
                 args = (self.device, self.wav_file, self.period_size)
             else:
                 args = (self.device, self.wav_file, self.data_size, self.wav_file_data)
@@ -171,11 +177,11 @@ class AudioDirectPlay(AudioDirectStreamItem):
             if self._paused():
                 pause_time = self._wait_while_paused(stream, drop_on_duration=True)
                 pause_duration += pause_time
-                sound_end += pause_time
+                if self.queue_kept:
+                    sound_end += pause_time
                 if self.dropped:
                     break
-            # The Windows key reader sleeps itself
-            elif self._win_keyboard is None:
+            else:
                 time.sleep(PAUSE_POLL_TIME)
         return sound_end, pause_duration
 
@@ -189,6 +195,19 @@ class AudioDirectPlay(AudioDirectStreamItem):
             if rest <= 0:
                 break
             time.sleep(min(rest / 1000, PAUSE_POLL_TIME))
+
+    def _wait_until_duration(self, ms):
+        """Waits after the end of the sound (in the foreground); a stop key
+        ends the wait. There is nothing to pause any more.
+        """
+        if not self._keylist:
+            self._sleep(ms)
+            return
+        end = self.clock.time() + ms
+        while self.clock.time() < end and self._flag('continue') == 1:
+            # get_key() with a timeout busy-waits (legacy backend)
+            self._check_keys(timeout=0)
+            time.sleep(PAUSE_POLL_TIME)
 
     def _play(self, stream, wav_file, chunk, wav_data=None):
         period = 0
@@ -263,8 +282,9 @@ class AudioDirectPlay(AudioDirectStreamItem):
             if self._paused():
                 pause_time = self._wait_while_paused(stream, drop_on_duration=True)
                 pause_duration += pause_time
-                # ALSA keeps the queued audio during a pause, PortAudio plays it
-                if self.module == PYALSAAUDIO:
+                # ALSA keeps the queued audio during a pause (when the device
+                # can pause), PortAudio plays it
+                if self.queue_kept:
                     sound_end += pause_time
             # Don't write a period that would end after the duration (pauses
             # included): the playback ends at most one period early
@@ -316,7 +336,7 @@ class AudioDirectPlay(AudioDirectStreamItem):
         # In the background it doesn't wait: the next items run meanwhile
         if not self.background and wait_to_finish > 0:
             self._show_message(f"Waiting {wait_to_finish} ms for audio to finish")
-            self._sleep(wait_to_finish)
+            self._wait_until_duration(wait_to_finish)
 
         if self.ram_cache == 'no':
             wav_file.close()

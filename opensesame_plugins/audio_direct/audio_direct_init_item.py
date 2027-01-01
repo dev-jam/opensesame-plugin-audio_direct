@@ -26,6 +26,7 @@ import ctypes
 import math
 import os
 import re
+import struct
 import sys
 from importlib.metadata import PackageNotFoundError, version
 
@@ -77,6 +78,9 @@ SD_ENABLE_ASIO = 'SD_ENABLE_ASIO'
 ASIO = 'ASIO'
 # PortAudio's error code paInvalidSampleRate
 PA_INVALID_SAMPLE_RATE = -9997
+# Windows: the size in bytes and the format tag of a WAVEFORMATEXTENSIBLE
+WAVEFORMATEXTENSIBLE_SIZE = 40
+WAVE_FORMAT_EXTENSIBLE = 0xFFFE
 
 
 class AudioDirectInitItem(AudioDirectItem):
@@ -150,15 +154,23 @@ class AudioDirectInitItem(AudioDirectItem):
                 self._show_message('ASIO is not available: SoundDevice was imported before the plug-in, '
                                    'or it uses a PortAudio library without ASIO')
             host_apis = [host_api['name'] for host_api in sounddevice.query_hostapis()]
+            # PortAudio lists the devices for playing and recording together
+            channels = 'max_output_channels' if self.kind == 'play' else 'max_input_channels'
             return [(card['index'], card['name'], host_apis[card['hostapi']])
-                    for card in sounddevice.query_devices()]
-        except (ImportError, OSError) as e:
-            # sounddevice raises an OSError when the PortAudio library is missing
-            self._show_message(f'Could not import sounddevice: {e}')
+                    for card in sounddevice.query_devices() if card[channels] > 0]
+        except Exception as e:
+            # An OSError when the PortAudio library is missing, sounddevice's
+            # own PortAudioError (also by the import) when PortAudio can't start
+            self._show_message(f'Could not list the devices of sounddevice: {e}')
             return []
 
     def prepare(self):
         super().prepare()
+        self._check_other_init()
+        # It uses the device that is closed here
+        if self._stop_thread():
+            oslogger.warning(f'`{self.name}` opens the audio device again, so it stopped '
+                             f'`{self._get("thread_item").name}`, which still ran in the background')
         self._reset_device()
         self._init_var()
 
@@ -219,12 +231,28 @@ class AudioDirectInitItem(AudioDirectItem):
             self._set_var('soundcard', 'dummy mode')
             self._set_var('period_size_actual', 'dummy mode')
             self._set_var('buffer_size_actual', 'dummy mode')
+            self._set_var('bitdepth_actual', 'dummy mode')
             if self.module != PYALSAAUDIO:
                 self._set_var('host_api', 'dummy mode')
                 self._set_var('portaudio_latency', 'dummy mode')
             self._show_message('Dummy mode enabled, run phase')
         else:
             raise OSException(f'Dummy mode should be yes or no, not {self.dummy_mode}')
+
+    def _check_other_init(self):
+        """Warns when another init item of this kind was prepared in the same
+        prepare phase: this one replaces its device before any item ran. An
+        init item in a later part of the experiment is fine.
+        """
+        other, prepare_round = self._get('init_item', (self.name, frozenset()))
+        this_round = self._current_prepare_round()
+        self._set('init_item', (self.name, this_round))
+        if other != self.name and prepare_round & this_round:
+            oslogger.warning(
+                f'`{self.name}` replaces the audio device and the settings of `{other}`, which are not '
+                f'used: OpenSesame prepares all items of a sequence before it runs the first one, also '
+                f'an item with run if never. Disable or remove one of them, or put them in different '
+                f'parts of the experiment (e.g. each in the sequence of its own loop)')
 
     def _check_radboudbox(self):
         """Warns when the experiment has a background item of a radboudbox
@@ -294,6 +322,15 @@ class AudioDirectInitItem(AudioDirectItem):
 
         self._show_message('Audio device opened')
 
+        try:
+            self._check_alsa_parameters()
+        except OSException:
+            # Not on the experiment yet, so nothing else closes it
+            self.device.close()
+            del self.device
+            raise
+
+    def _check_alsa_parameters(self):
         # The parameters that ALSA reports for this device
         device_info = self.device.info()
         error_msg_list = []
@@ -315,19 +352,27 @@ class AudioDirectInitItem(AudioDirectItem):
         if hw_params is None:
             self._show_message('Could not verify parameters within Linux')
             return
-        real_buffer_size, real_period_size, real_channels, real_samplerate = hw_params
+        real_buffer_size, real_period_size, real_channels, real_samplerate, _ = hw_params
         real_periods = int(real_buffer_size / real_period_size)
+        expected_period_size = self.period_size
+        # These can only differ when ALSA converts (e.g. "plughw:"):
+        # otherwise the check above has found it
+        if real_channels != self.channels or real_samplerate != self.samplerate:
+            self._show_message(f'ALSA converts the audio: the sound card uses {real_channels} channel(s), {real_samplerate} Hz')
+        if real_samplerate != self.samplerate:
+            # The same period in frames of the sound card, which ALSA rounds
+            expected_period_size = self.period_size * real_samplerate / self.samplerate
+            if abs(real_period_size - expected_period_size) < 1:
+                expected_period_size = real_period_size
+            real_periods = round(real_buffer_size / real_period_size)
         error_msg_list = []
-        if real_period_size != self.period_size:
-            error_msg_list.append(f'Period size of {self.period_size} frames not supported. {real_period_size} frames is recommended.\n')
+        if real_period_size != expected_period_size:
+            recommended = round(real_period_size * self.samplerate / real_samplerate)
+            error_msg_list.append(f'Period size of {self.period_size} frames not supported. {recommended} frames is recommended.\n')
         else:
             self._show_message('Chosen period size is supported and use is verified')
         if real_periods != self.periods:
             error_msg_list.append(f'{self.periods} periods per buffer not supported\n')
-        if real_channels != self.channels:
-            error_msg_list.append(f'{self.channels} channel(s) not supported\n')
-        if real_samplerate != self.samplerate:
-            error_msg_list.append(f'Samplerate of {self.samplerate} Hz not supported\n')
         if error_msg_list:
             raise OSException(f'Error with device: {self.device_name}\n{"".join(error_msg_list)}')
 
@@ -390,24 +435,31 @@ class AudioDirectInitItem(AudioDirectItem):
         return 'unknown'
 
     def _log_actual_sizes(self):
-        """Logs the period size and buffer size that the sound card (Linux)
-        or WASAPI (Windows, SoundDevice: buffer size only) uses, 'unknown'
-        when the system doesn't report it. PortAudio: a period size other
-        than the chosen one is a warning.
+        """Logs the period size, buffer size and bit depth that the sound
+        card (Linux) or WASAPI (Windows, SoundDevice: buffer size, and bit
+        depth in exclusive mode) uses, 'unknown' when the system doesn't
+        report it. PortAudio: a period size other than the chosen one is a
+        warning.
         """
-        period_size, buffer_size = 'unknown', 'unknown'
+        period_size, buffer_size, bitdepth = 'unknown', 'unknown', 'unknown'
         if sys.platform.startswith('linux'):
             hw_params = self._read_hw_params()
             if hw_params is not None:
-                buffer_size, period_size = hw_params[0], hw_params[1]
+                buffer_size, period_size, _, _, bitdepth = hw_params
         elif sys.platform == 'win32' and self.module == SOUNDDEVICE:
             buffer_size = self._wasapi_buffer_size()
+            if self.wasapi_exclusive and self.wasapi_format is not None:
+                # In shared mode it is the format of the Windows mixer, not
+                # that of the sound card
+                bitdepth = self.wasapi_format[1]
         self._show_message(f'Actual period size (frames): {period_size}')
         self._show_message(f'Actual buffer size (frames): {buffer_size}')
+        self._show_message(f'Actual bit depth: {bitdepth}')
         if self.module != PYALSAAUDIO and period_size not in ('unknown', self.period_size):
             oslogger.warning(f'the sound card uses a period size of {period_size} frames instead of {self.period_size}')
         self._set_var('period_size_actual', period_size)
         self._set_var('buffer_size_actual', buffer_size)
+        self._set_var('bitdepth_actual', bitdepth)
         self.buffer_size_actual = buffer_size
 
     def _silence_frames(self):
@@ -461,6 +513,59 @@ class AudioDirectInitItem(AudioDirectItem):
             return 'unknown'
         return frames_out.value if self.kind == 'play' else frames_in.value
 
+    def _wasapi_format(self):
+        """Returns the number of channels and the bit depth that the opened
+        SoundDevice stream has in WASAPI, or None (another host API, or not
+        readable).
+        """
+        if sys.platform != 'win32' or self.device_host_api != WASAPI:
+            return None
+        import sounddevice
+
+        # As in _wasapi_buffer_size(); fills in a WAVEFORMATEXTENSIBLE
+        try:
+            get_format = ctypes.CDLL(sounddevice._libname).PaWasapi_GetDeviceCurrentFormat
+            get_format.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint, ctypes.c_int]
+            get_format.restype = ctypes.c_int
+            stream = int(sounddevice._ffi.cast('uintptr_t', self.device._ptr))
+            buffer = ctypes.create_string_buffer(WAVEFORMATEXTENSIBLE_SIZE)
+            size = get_format(stream, buffer, len(buffer), int(self.kind == 'play'))
+        except (AttributeError, OSError) as e:
+            oslogger.warning(f'could not read the WASAPI format: {e}')
+            return None
+        if size != len(buffer):
+            oslogger.warning(f'could not read the WASAPI format: PortAudio returned {size}')
+            return None
+        tag, channels, _, _, _, bits, _, valid_bits = struct.unpack_from('<HHIIHHHH', buffer)
+        # Only the extensible format has the number of bits that are used
+        return channels, valid_bits if tag == WAVE_FORMAT_EXTENSIBLE else bits
+
+    def _check_wasapi_format(self):
+        """Raises an OSException when WASAPI opened the device with another
+        number of channels. PortAudio does that when the device doesn't
+        accept 1 channel, but (19.7.0, pa_win_wasapi.c) converts only for
+        streams with a callback, not for the reading and writing of the
+        items: a sound would play twice as fast with gaps, and a recording
+        would be half as fast with half of it missing.
+        """
+        # Also for _log_actual_sizes()
+        self.wasapi_format = self._wasapi_format()
+        if self.wasapi_format is None:
+            return
+        channels, bits = self.wasapi_format
+        self._show_message(f'WASAPI format: {channels} channel(s), {bits} bit')
+        if self.wasapi_exclusive and bits < self.bitdepth:
+            oslogger.warning(f'the device doesn\'t support {self.bitdepth} bit in WASAPI exclusive mode: '
+                             f'PortAudio converts to {bits} bit')
+        if channels != self.channels:
+            self.device.close()
+            del self.device
+            files = f' and use sound files with {channels} channels' if self.kind == 'play' else ''
+            raise OSException(
+                f'{self.channels} channel(s) not supported: WASAPI uses {channels} channels for this device, '
+                f'which PortAudio can\'t convert the way the items play and record. Set the number of '
+                f'channels to {channels}{files}, or choose host API MME')
+
     def _hw_pcm(self):
         """Returns the card, PCM device and subdevice number of the opened
         device, as in /proc/asound/card<card>/pcm<device><p|c>/sub<subdevice>,
@@ -481,7 +586,8 @@ class AudioDirectInitItem(AudioDirectItem):
         return int(hw.group(1)), int(hw.group(2)), 0
 
     def _read_hw_params(self):
-        """Returns buffer size, period size, channels and sample rate from
+        """Returns buffer size, period size, channels, sample rate and bit
+        depth ('unknown' for an unknown format) from
         /proc/asound/card<card>/pcm<device><p|c>/sub<subdevice>/hw_params,
         or None.
         """
@@ -495,9 +601,13 @@ class AudioDirectInitItem(AudioDirectItem):
         try:
             with open(filename_alsa) as f:
                 params = dict(line.split(':', 1) for line in f if ':' in line)
+            # e.g. "format: S24_3LE", "format: FLOAT_LE" (32 bit)
+            pcm_format = params.get('format', '').strip()
+            bits = re.match(r'[SU](\d+)(_|$)', pcm_format)
+            bitdepth = int(bits.group(1)) if bits else 32 if pcm_format.startswith('FLOAT_') else 'unknown'
             # e.g. "rate: 44100 (44100/1)"
             return (int(params['buffer_size']), int(params['period_size']),
-                    int(params['channels']), int(params['rate'].split()[0]))
+                    int(params['channels']), int(params['rate'].split()[0]), bitdepth)
         except (OSError, KeyError, ValueError, IndexError):
             # e.g. "closed" when another program changed the device
             return None
@@ -516,20 +626,25 @@ class AudioDirectInitItem(AudioDirectItem):
         # number of periods; PortAudio and the sound card round it (see
         # buffer_size_actual)
         latency = (self.periods - 1) * self.period_size / self.samplerate
+        stream = None
         try:
-            self.device = stream_class(samplerate=float(self.samplerate),
-                                       dtype=SOUNDDEVICE_FORMATS[self.bitdepth],
-                                       blocksize=int(self.period_size),
-                                       latency=latency,
-                                       device=int(self.device_index),
-                                       channels=int(self.channels),
-                                       extra_settings=extra_settings)
+            stream = stream_class(samplerate=float(self.samplerate),
+                                  dtype=SOUNDDEVICE_FORMATS[self.bitdepth],
+                                  blocksize=int(self.period_size),
+                                  latency=latency,
+                                  device=int(self.device_index),
+                                  channels=int(self.channels),
+                                  extra_settings=extra_settings)
             self._show_message("Audio device opened")
-            self.device.start()
+            stream.start()
+            self.device = stream
         except Exception as e:
+            if stream is not None:
+                stream.close()
             default_samplerate = sounddevice.query_devices(self.device_index)['default_samplerate']
             raise OSException(
                 f'Could not start audio device\n\nMessage: {e}{self._sample_rate_hint(e, default_samplerate)}')
+        self._check_wasapi_format()
 
     def _sample_rate_hint(self, error, default_samplerate):
         """Returns an explanation for a sample rate that WASAPI refuses in
@@ -557,11 +672,12 @@ class AudioDirectInitItem(AudioDirectItem):
     def _stop_thread(self):
         # A background playback or recording that is still running (e.g. after
         # an error or a user abort) uses the device: stop it before closing
-        # the device
+        # the device. Returns True when it was running.
         thread = self._get('thread', None)
         if thread is None:
-            return
-        if thread.is_alive():
+            return False
+        running = thread.is_alive()
+        if running:
             self._show_message(f'Stopping background audio {self._activity}')
             self._set('continue', 0)
             self._set('execute_pause', 0)
@@ -573,6 +689,8 @@ class AudioDirectInitItem(AudioDirectItem):
         error = self._get('thread_error', None)
         if error is not None:
             oslogger.warning(f'background audio {self._activity} failed: {error}')
+            self._set('thread_error', None)
+        return running
 
     def _init_var(self):
         self.dummy_mode = self.var.dummy_mode
