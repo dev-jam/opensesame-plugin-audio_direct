@@ -40,7 +40,8 @@ Inline scripts may use these attributes: keep their names and types.
   frames of silence that the play items write after a sound and at a
   pause, WASAPI exclusive mode only, else 0); read_packets (record: True in
   WASAPI exclusive mode, else False: read packets instead of periods);
-  packet_buffer_size (buffer_size_actual below).
+  packet_buffer_size (buffer_size_actual below); init_item (name and
+  prepare round of the init item that was prepared last).
 - Set by a background item: thread, thread_item (the item, as it was when
   the thread started), thread_error (exception of the thread, or None),
   continue and execute_pause (0/1), pause_resume_key (the

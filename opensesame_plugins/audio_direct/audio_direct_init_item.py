@@ -161,6 +161,7 @@ class AudioDirectInitItem(AudioDirectItem):
 
     def prepare(self):
         super().prepare()
+        self._check_other_init()
         self._reset_device()
         self._init_var()
 
@@ -227,6 +228,21 @@ class AudioDirectInitItem(AudioDirectItem):
             self._show_message('Dummy mode enabled, run phase')
         else:
             raise OSException(f'Dummy mode should be yes or no, not {self.dummy_mode}')
+
+    def _check_other_init(self):
+        """Warns when another init item of this kind was prepared in the same
+        prepare phase: this one replaces its device before any item ran. An
+        init item in a later part of the experiment is fine.
+        """
+        other, prepare_round = self._get('init_item', (self.name, frozenset()))
+        this_round = self._current_prepare_round()
+        self._set('init_item', (self.name, this_round))
+        if other != self.name and prepare_round & this_round:
+            oslogger.warning(
+                f'`{self.name}` replaces the audio device and the settings of `{other}`, which are not '
+                f'used: OpenSesame prepares all items of a sequence before it runs the first one, also '
+                f'an item with run if never. Disable or remove one of them, or put them in different '
+                f'parts of the experiment (e.g. each in the sequence of its own loop)')
 
     def _check_radboudbox(self):
         """Warns when the experiment has a background item of a radboudbox
