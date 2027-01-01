@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
 ## [1.1.0] - 2027-01-01
 
 - fixed: a play or record item, or a control item with *wait*, waited forever for an earlier background item that could not end any more: a recording without a duration or stop key, or a playback or recording that was paused without a duration or keys. That is now an error that says which item still runs
