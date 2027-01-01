@@ -231,6 +231,7 @@ class AudioDirectInitItem(AudioDirectItem):
             self._set_var('soundcard', 'dummy mode')
             self._set_var('period_size_actual', 'dummy mode')
             self._set_var('buffer_size_actual', 'dummy mode')
+            self._set_var('bitdepth_actual', 'dummy mode')
             if self.module != PYALSAAUDIO:
                 self._set_var('host_api', 'dummy mode')
                 self._set_var('portaudio_latency', 'dummy mode')
@@ -351,7 +352,7 @@ class AudioDirectInitItem(AudioDirectItem):
         if hw_params is None:
             self._show_message('Could not verify parameters within Linux')
             return
-        real_buffer_size, real_period_size, real_channels, real_samplerate = hw_params
+        real_buffer_size, real_period_size, real_channels, real_samplerate, _ = hw_params
         real_periods = int(real_buffer_size / real_period_size)
         expected_period_size = self.period_size
         # These can only differ when ALSA converts (e.g. "plughw:"):
@@ -434,24 +435,31 @@ class AudioDirectInitItem(AudioDirectItem):
         return 'unknown'
 
     def _log_actual_sizes(self):
-        """Logs the period size and buffer size that the sound card (Linux)
-        or WASAPI (Windows, SoundDevice: buffer size only) uses, 'unknown'
-        when the system doesn't report it. PortAudio: a period size other
-        than the chosen one is a warning.
+        """Logs the period size, buffer size and bit depth that the sound
+        card (Linux) or WASAPI (Windows, SoundDevice: buffer size, and bit
+        depth in exclusive mode) uses, 'unknown' when the system doesn't
+        report it. PortAudio: a period size other than the chosen one is a
+        warning.
         """
-        period_size, buffer_size = 'unknown', 'unknown'
+        period_size, buffer_size, bitdepth = 'unknown', 'unknown', 'unknown'
         if sys.platform.startswith('linux'):
             hw_params = self._read_hw_params()
             if hw_params is not None:
-                buffer_size, period_size = hw_params[0], hw_params[1]
+                buffer_size, period_size, _, _, bitdepth = hw_params
         elif sys.platform == 'win32' and self.module == SOUNDDEVICE:
             buffer_size = self._wasapi_buffer_size()
+            if self.wasapi_exclusive and self.wasapi_format is not None:
+                # In shared mode it is the format of the Windows mixer, not
+                # that of the sound card
+                bitdepth = self.wasapi_format[1]
         self._show_message(f'Actual period size (frames): {period_size}')
         self._show_message(f'Actual buffer size (frames): {buffer_size}')
+        self._show_message(f'Actual bit depth: {bitdepth}')
         if self.module != PYALSAAUDIO and period_size not in ('unknown', self.period_size):
             oslogger.warning(f'the sound card uses a period size of {period_size} frames instead of {self.period_size}')
         self._set_var('period_size_actual', period_size)
         self._set_var('buffer_size_actual', buffer_size)
+        self._set_var('bitdepth_actual', bitdepth)
         self.buffer_size_actual = buffer_size
 
     def _silence_frames(self):
@@ -540,10 +548,11 @@ class AudioDirectInitItem(AudioDirectItem):
         items: a sound would play twice as fast with gaps, and a recording
         would be half as fast with half of it missing.
         """
-        wasapi_format = self._wasapi_format()
-        if wasapi_format is None:
+        # Also for _log_actual_sizes()
+        self.wasapi_format = self._wasapi_format()
+        if self.wasapi_format is None:
             return
-        channels, bits = wasapi_format
+        channels, bits = self.wasapi_format
         self._show_message(f'WASAPI format: {channels} channel(s), {bits} bit')
         if self.wasapi_exclusive and bits < self.bitdepth:
             oslogger.warning(f'the device doesn\'t support {self.bitdepth} bit in WASAPI exclusive mode: '
@@ -577,7 +586,8 @@ class AudioDirectInitItem(AudioDirectItem):
         return int(hw.group(1)), int(hw.group(2)), 0
 
     def _read_hw_params(self):
-        """Returns buffer size, period size, channels and sample rate from
+        """Returns buffer size, period size, channels, sample rate and bit
+        depth ('unknown' for an unknown format) from
         /proc/asound/card<card>/pcm<device><p|c>/sub<subdevice>/hw_params,
         or None.
         """
@@ -591,9 +601,13 @@ class AudioDirectInitItem(AudioDirectItem):
         try:
             with open(filename_alsa) as f:
                 params = dict(line.split(':', 1) for line in f if ':' in line)
+            # e.g. "format: S24_3LE", "format: FLOAT_LE" (32 bit)
+            pcm_format = params.get('format', '').strip()
+            bits = re.match(r'[SU](\d+)(_|$)', pcm_format)
+            bitdepth = int(bits.group(1)) if bits else 32 if pcm_format.startswith('FLOAT_') else 'unknown'
             # e.g. "rate: 44100 (44100/1)"
             return (int(params['buffer_size']), int(params['period_size']),
-                    int(params['channels']), int(params['rate'].split()[0]))
+                    int(params['channels']), int(params['rate'].split()[0]), bitdepth)
         except (OSError, KeyError, ValueError, IndexError):
             # e.g. "closed" when another program changed the device
             return None

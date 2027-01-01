@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - fixed: a recording in WASAPI exclusive mode waited forever, also for its duration and a stop, when the sound device gave no audio. After 5 s it now ends with an error
 - fixed: with WASAPI and 1 channel, on a device that only accepts 2 channels, a sound played twice as fast with gaps, and a recording was half as fast with half of it missing (read in the code of PortAudio 19.7.0, which doesn't convert 1 channel to 2 for the way the items play and record). Now the init item gives an error: use 2 channels
 - added: a warning when a device doesn't support the bit depth in WASAPI exclusive mode and PortAudio converts to a lower one. The README said that such a device can't be opened
+- added: the variable audio_direct_[kind]_bitdepth_actual: the bit depth that the sound card uses (Linux) or that PortAudio opened the device with (WASAPI exclusive mode), which is another one than the chosen one when ALSA or PortAudio converts. "unknown" when the system doesn't report it
 
 ## [1.0.0] - 2026-12-27
 

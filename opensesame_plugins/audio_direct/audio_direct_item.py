@@ -65,7 +65,8 @@ Variables for the log file (experiment.var), also for inline scripts:
   also soundcard (e.g. 'MOTU M2' or 'Realtek ALC1220'; 'unknown' when it
   can't be found, 'dummy mode' in dummy mode), period_size_actual and
   buffer_size_actual (frames that the sound card or WASAPI uses; 'unknown'
-  when the system doesn't report it, 'dummy mode' in dummy mode); for
+  when the system doesn't report it, 'dummy mode' in dummy mode) and
+  bitdepth_actual (the same for the bit depth); for
   SoundDevice also portaudio_latency (ms, as PortAudio reports
   it) and host_api (of the opened device, e.g. 'Windows WASAPI'); 'dummy
   mode' in dummy mode; for SoundDevice also wasapi_exclusive ('yes' when
